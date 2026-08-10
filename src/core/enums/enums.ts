@@ -1,28 +1,33 @@
 export enum PurchaseOrderStatus {
-  RASCUNHO  = 'rascunho',
-  PENDENTE  = 'pendente',
-  APROVADO  = 'aprovado',
-  RECEBIDO  = 'recebido',
+  RASCUNHO = 'rascunho',
+  PENDENTE = 'pendente',
+  APROVADO = 'aprovado',
+  RECEBIDO = 'recebido',
   CANCELADO = 'cancelado',
 }
 
 export enum FinanceStatus {
-  ABERTO    = 'aberto',
-  PAGO      = 'pago',
+  ABERTO = 'aberto',
+  PAGO = 'pago',
   CANCELADO = 'cancelado',
 }
 
+export enum BillOrigin {
+  MANUAL = 'manual',
+  BOLETO = 'boleto',
+}
+
 export enum OrderStatus {
-  PENDENTE     = 'pendente',
+  PENDENTE = 'pendente',
   EM_ANDAMENTO = 'em_andamento',
-  ENTREGUE     = 'entregue',
-  CONCLUIDO    = 'concluido',
+  ENTREGUE = 'entregue',
+  CONCLUIDO = 'concluido',
 }
 
 export enum QuoteStatus {
-  RASCUNHO  = 'rascunho',
-  PENDENTE  = 'pendente',
-  APROVADO  = 'aprovado',
+  RASCUNHO = 'rascunho',
+  PENDENTE = 'pendente',
+  APROVADO = 'aprovado',
   CANCELADO = 'cancelado',
   CONCLUIDO = 'concluido',
 }
@@ -59,15 +64,15 @@ export enum UserStatus {
 }
 
 export enum TenantSegment {
-  COMERCIO  = 'comercio',
+  COMERCIO = 'comercio',
   INDUSTRIA = 'industria',
-  SERVICOS  = 'servicos',
-  OUTROS    = 'outros',
+  SERVICOS = 'servicos',
+  OUTROS = 'outros',
 }
 
 export enum TenantPlan {
-  PRO           = 'pro',
-  BUSINESS      = 'business',
+  PRO = 'pro',
+  BUSINESS = 'business',
   PERSONALIZADO = 'personalizado',
 }
 
@@ -78,23 +83,23 @@ export enum TenantStatus {
 }
 
 export enum FaturaStatus {
-  PENDENTE  = 'pendente',
-  PAGO      = 'pago',
+  PENDENTE = 'pendente',
+  PAGO = 'pago',
   CANCELADO = 'cancelado',
 }
 
 export enum NFeStatus {
-  RASCUNHO   = 'rascunho',
+  RASCUNHO = 'rascunho',
   AUTORIZADA = 'autorizada',
-  REJEITADA  = 'rejeitada',
-  CANCELADA  = 'cancelada',
+  REJEITADA = 'rejeitada',
+  CANCELADA = 'cancelada',
 }
 
 export enum NFeModalidadeFrete {
-  EMITENTE               = '0',
-  DESTINATARIO           = '1',
-  TERCEIROS              = '2',
-  PROPRIO_REMETENTE      = '3',
-  PROPRIO_DESTINATARIO   = '4',
-  SEM_FRETE              = '9',
+  EMITENTE = '0',
+  DESTINATARIO = '1',
+  TERCEIROS = '2',
+  PROPRIO_REMETENTE = '3',
+  PROPRIO_DESTINATARIO = '4',
+  SEM_FRETE = '9',
 }

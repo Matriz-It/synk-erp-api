@@ -1,7 +1,12 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { FinanceStatus } from '../../core/enums/enums';
+import { BillOrigin, FinanceStatus } from '../../core/enums/enums';
+import { parseBoletoBarcode } from './boleto-parser.util';
 import { CreateBillDto } from './dto/create-bill.dto';
 import { ListBillsDto } from './dto/list-bills.dto';
 import { PayBillDto } from './dto/pay-bill.dto';
@@ -17,7 +22,9 @@ export class BillsService {
 
   async list(tenantId: string, query: ListBillsDto) {
     const today = new Date().toISOString().split('T')[0];
-    const sevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const sevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
 
     const qb = this.repo
       .createQueryBuilder('b')
@@ -43,21 +50,34 @@ export class BillsService {
     if (query.status) {
       switch (query.status) {
         case 'pago':
-          qb.andWhere('b.status = :st', { st: FinanceStatus.PAGO }); break;
+          qb.andWhere('b.status = :st', { st: FinanceStatus.PAGO });
+          break;
         case 'vencido':
-          qb.andWhere("b.status = 'aberto' AND b.vencimento < :today"); break;
+          qb.andWhere("b.status = 'aberto' AND b.vencimento < :today");
+          break;
         case 'vencendo':
-          qb.andWhere("b.status = 'aberto' AND b.vencimento >= :today AND b.vencimento <= :sevenDays"); break;
+          qb.andWhere(
+            "b.status = 'aberto' AND b.vencimento >= :today AND b.vencimento <= :sevenDays",
+          );
+          break;
         case 'aberto':
-          qb.andWhere("b.status = 'aberto' AND b.vencimento > :sevenDays"); break;
+          qb.andWhere("b.status = 'aberto' AND b.vencimento > :sevenDays");
+          break;
       }
     }
 
     const bills = await qb.getMany();
-    return bills.map(b => this.mapBill(b));
+    return bills.map((b) => this.mapBill(b));
   }
 
   async create(tenantId: string, dto: CreateBillDto) {
+    const codigoBarras = dto.codigoBarras?.replace(/\D/g, '') || null;
+    if (codigoBarras) {
+      const existente = await this.repo.findOneBy({ codigoBarras, tenantId });
+      if (existente)
+        throw new ConflictException('Este boleto já foi cadastrado');
+    }
+
     const bill = await this.repo.save(
       this.repo.create({
         numero: await this.nextNumero(tenantId),
@@ -69,10 +89,22 @@ export class BillsService {
         categoria: dto.categoria?.trim() || null,
         obs: dto.obs?.trim() || null,
         fixa: dto.fixa ?? false,
+        codigoBarras,
+        banco: dto.banco ?? null,
+        origem: codigoBarras ? BillOrigin.BOLETO : BillOrigin.MANUAL,
         tenantId,
       }),
     );
     return this.mapBill(bill);
+  }
+
+  async parseBoleto(tenantId: string, codigoBarrasRaw: string) {
+    const parsed = parseBoletoBarcode(codigoBarrasRaw);
+    const existente = await this.repo.findOneBy({
+      codigoBarras: parsed.codigoBarras,
+      tenantId,
+    });
+    return { ...parsed, duplicado: !!existente };
   }
 
   private async nextNumero(tenantId: string): Promise<number> {
@@ -97,7 +129,8 @@ export class BillsService {
     if (dto.valor !== undefined) bill.valor = dto.valor;
     if (dto.vencimento !== undefined) bill.vencimento = dto.vencimento;
     if (dto.status !== undefined) bill.status = dto.status;
-    if (dto.categoria !== undefined) bill.categoria = dto.categoria?.trim() || null;
+    if (dto.categoria !== undefined)
+      bill.categoria = dto.categoria?.trim() || null;
     if (dto.obs !== undefined) bill.obs = dto.obs?.trim() || null;
     if (dto.fixa !== undefined) bill.fixa = dto.fixa;
     return this.mapBill(await this.repo.save(bill));
@@ -167,6 +200,9 @@ export class BillsService {
       fixa: b.fixa,
       pagoEm: b.pagoEm ?? undefined,
       valorPago: b.valorPago ?? undefined,
+      codigoBarras: b.codigoBarras ?? undefined,
+      banco: b.banco ?? undefined,
+      origem: b.origem,
       criadoEm: b.createdAt.toISOString().split('T')[0],
     };
   }
@@ -175,7 +211,9 @@ export class BillsService {
     if (stored === FinanceStatus.PAGO) return 'pago';
     if (stored === FinanceStatus.CANCELADO) return 'cancelado';
     const today = new Date().toISOString().split('T')[0];
-    const sevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+    const sevenDays = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0];
     if (vencimento < today) return 'vencido';
     if (vencimento <= sevenDays) return 'vencendo';
     return 'aberto';

@@ -1,9 +1,10 @@
-import { Column, Entity, JoinColumn, ManyToOne } from 'typeorm';
+import { Column, Entity, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
-import { FinanceStatus } from '../../../core/enums/enums';
+import { BillOrigin, FinanceStatus } from '../../../core/enums/enums';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 
 @Entity('bills')
+@Unique(['codigoBarras', 'tenantId'])
 export class Bill extends BaseEntity {
   @Column()
   numero: number;
@@ -15,7 +16,9 @@ export class Bill extends BaseEntity {
   descricao: string;
 
   @Column({
-    type: 'decimal', precision: 12, scale: 2,
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
     transformer: { to: (v: number) => v, from: (v: string) => parseFloat(v) },
   })
   valor: number;
@@ -39,9 +42,30 @@ export class Bill extends BaseEntity {
   fixa: boolean;
 
   @Column({
-    type: 'decimal', precision: 12, scale: 2,
-    name: 'valor_pago', nullable: true, default: null,
-    transformer: { to: (v: number | null) => v, from: (v: string | null) => v !== null ? parseFloat(v) : null },
+    type: 'varchar',
+    length: 44,
+    name: 'codigo_barras',
+    nullable: true,
+  })
+  codigoBarras: string | null;
+
+  @Column({ type: 'varchar', length: 3, nullable: true })
+  banco: string | null;
+
+  @Column({ type: 'enum', enum: BillOrigin, default: BillOrigin.MANUAL })
+  origem: BillOrigin;
+
+  @Column({
+    type: 'decimal',
+    precision: 12,
+    scale: 2,
+    name: 'valor_pago',
+    nullable: true,
+    default: null,
+    transformer: {
+      to: (v: number | null) => v,
+      from: (v: string | null) => (v !== null ? parseFloat(v) : null),
+    },
   })
   valorPago: number | null;
 

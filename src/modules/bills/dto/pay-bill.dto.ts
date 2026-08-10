@@ -3,5 +3,9 @@ import { Type } from 'class-transformer';
 
 export class PayBillDto {
   @IsOptional() @IsString() pagoEm?: string;
-  @IsOptional() @IsNumber() @IsPositive() @Type(() => Number) valorPago?: number;
+  @IsOptional()
+  @IsNumber()
+  @IsPositive()
+  @Type(() => Number)
+  valorPago?: number;
 }
