@@ -1,4 +1,4 @@
-import { Injectable, UnauthorizedException, BadRequestException } from '@nestjs/common';
+import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -7,6 +7,7 @@ import { FaturasService } from '../faturas/faturas.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { UsersService } from '../users/users.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { CreateCompanyDto } from './dto/create-company.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -86,7 +87,11 @@ export class AuthService {
     await this.usersService.updateRefreshToken(userId, null);
   }
 
-  async getMe(userId: string, tenantId: string) {
+  /**
+   * O papel vem do token (`role`), e não de `users.role`: com várias empresas,
+   * `users.role` é só o papel na empresa de origem.
+   */
+  async getMe(userId: string, tenantId: string, role: UserRole) {
     const [user, tenant, billing] = await Promise.all([
       this.usersService.findById(userId),
       this.tenantsService.findById(tenantId),
@@ -97,10 +102,11 @@ export class AuthService {
         id: user?.id ?? '',
         name: user?.name ?? '',
         email: user?.email ?? '',
-        role: user?.role ?? UserRole.PROPRIETARIO,
+        role,
         document: user?.document ?? null,
       },
       tenant: {
+        id: tenant?.id ?? tenantId,
         name: tenant?.name ?? '',
         document: tenant?.document ?? null,
         plan: tenant?.plan ?? 'pro',
@@ -109,6 +115,53 @@ export class AuthService {
         billingBlocked: billing.blocked,
       },
     };
+  }
+
+  // ── Empresas (troca de empresa) ───────────────────────────────
+
+  async listCompanies(userId: string, activeTenantId: string) {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('Usuário não encontrado');
+
+    const memberships = await this.tenantsService.listForUser(user);
+    return memberships.map(({ tenant, role }) => ({
+      id: tenant.id,
+      name: tenant.name,
+      document: tenant.document,
+      segmento: tenant.segmento,
+      plan: tenant.plan,
+      role,
+      active: tenant.id === activeTenantId,
+    }));
+  }
+
+  /** Cria uma empresa nova para o usuário e já entra nela. */
+  async createCompany(userId: string, currentRole: UserRole, dto: CreateCompanyDto) {
+    if (currentRole !== UserRole.PROPRIETARIO && currentRole !== UserRole.ADMIN)
+      throw new ForbiddenException('Apenas proprietários e administradores podem criar empresas.');
+
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('Usuário não encontrado');
+
+    const tenant = await this.tenantsService.createForUser(
+      user.id,
+      dto.name.trim(),
+      dto.document,
+      dto.segmento,
+    );
+    return this.issueTokens(user.id, user.email, UserRole.PROPRIETARIO, tenant.id);
+  }
+
+  async switchCompany(userId: string, tenantId: string) {
+    const user = await this.usersService.findById(userId);
+    if (!user) throw new UnauthorizedException('Usuário não encontrado');
+    if (user.status === UserStatus.INACTIVE)
+      throw new UnauthorizedException('Usuário inativo. Contate o administrador.');
+
+    const role = await this.tenantsService.findRoleForUser(user, tenantId);
+    if (!role) throw new ForbiddenException('Você não tem acesso a esta empresa.');
+
+    return this.issueTokens(user.id, user.email, role, tenantId);
   }
 
   async updateProfile(userId: string, dto: UpdateProfileDto) {

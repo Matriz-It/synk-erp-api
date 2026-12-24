@@ -12,6 +12,8 @@ import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { SkipBillingGate } from '../../common/decorators/skip-billing-gate.decorator';
 import { AuthService } from './auth.service';
 import { ChangePasswordDto } from './dto/change-password.dto';
+import { CreateCompanyDto } from './dto/create-company.dto';
+import { SwitchCompanyDto } from './dto/switch-company.dto';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -58,7 +60,32 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @SkipBillingGate()
   me(@CurrentUser() user: AuthUser) {
-    return this.authService.getMe(user.id, user.tenantId);
+    return this.authService.getMe(user.id, user.tenantId, user.role);
+  }
+
+  // Rotas de empresa ignoram o bloqueio por inadimplência: quem está numa
+  // empresa bloqueada precisa conseguir trocar para outra ou criar uma nova.
+
+  @Get('companies')
+  @UseGuards(JwtAuthGuard)
+  @SkipBillingGate()
+  listCompanies(@CurrentUser() user: AuthUser) {
+    return this.authService.listCompanies(user.id, user.tenantId);
+  }
+
+  @Post('companies')
+  @UseGuards(JwtAuthGuard)
+  @SkipBillingGate()
+  createCompany(@CurrentUser() user: AuthUser, @Body() dto: CreateCompanyDto) {
+    return this.authService.createCompany(user.id, user.role, dto);
+  }
+
+  @Post('switch-company')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard)
+  @SkipBillingGate()
+  switchCompany(@CurrentUser() user: AuthUser, @Body() dto: SwitchCompanyDto) {
+    return this.authService.switchCompany(user.id, dto.tenantId);
   }
 
   @Patch('me')

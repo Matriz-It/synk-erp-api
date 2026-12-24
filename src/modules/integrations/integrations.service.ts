@@ -1,0 +1,233 @@
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  NotImplementedException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import {
+  MARKETPLACE_CATALOG,
+  MarketplaceCatalogEntry,
+} from '../../core/constants/marketplace.constants';
+import { IntegrationStatus, MarketplaceProvider } from '../../core/enums/enums';
+import { User } from '../users/entities/user.entity';
+import { IntegrationSettingsDto } from './dto/integration-settings.dto';
+import {
+  CreateIntegrationDto,
+  UpdateIntegrationDto,
+} from './dto/save-integration.dto';
+import {
+  DEFAULT_INTEGRATION_SETTINGS,
+  IntegrationSettings,
+  MarketplaceIntegration,
+} from './entities/marketplace-integration.entity';
+
+export interface IntegrationView {
+  id: string;
+  provider: MarketplaceProvider;
+  description: string;
+  active: boolean;
+  status: IntegrationStatus;
+  shopName: string | null;
+  /** ID do vendedor/loja na plataforma ("Código da integração") */
+  externalShopId: string | null;
+  settings: IntegrationSettings;
+  connectedAt: Date | null;
+  lastSyncAt: Date | null;
+  lastError: string | null;
+  createdAt: Date;
+}
+
+const digitsOrNull = (v: string | null | undefined) =>
+  v ? v.replace(/\D/g, '') || null : null;
+const trimOrNull = (v: string | null | undefined) => v?.trim() || null;
+
+@Injectable()
+export class IntegrationsService {
+  constructor(
+    @InjectRepository(MarketplaceIntegration)
+    private readonly repo: Repository<MarketplaceIntegration>,
+    @InjectRepository(User)
+    private readonly userRepo: Repository<User>,
+  ) {}
+
+  /** Lojas suportadas e as contas da empresa. */
+  async list(tenantId: string) {
+    const rows = await this.repo.find({
+      where: { tenantId },
+      order: { createdAt: 'ASC' },
+    });
+    return {
+      catalog: Object.values(MARKETPLACE_CATALOG),
+      accounts: rows.map((r) => this.toView(r)),
+    };
+  }
+
+  async create(
+    tenantId: string,
+    dto: CreateIntegrationDto,
+  ): Promise<IntegrationView> {
+    const settings = await this.mergeSettings(
+      tenantId,
+      dto.provider,
+      {},
+      dto.settings,
+    );
+    const row = this.repo.create({
+      tenantId,
+      provider: dto.provider,
+      description: dto.description.trim(),
+      active: dto.active ?? true,
+      settings,
+    });
+    return this.toView(await this.repo.save(row));
+  }
+
+  async update(
+    tenantId: string,
+    id: string,
+    dto: UpdateIntegrationDto,
+  ): Promise<IntegrationView> {
+    const row = await this.findOwned(tenantId, id);
+    if (dto.description !== undefined) row.description = dto.description.trim();
+    if (dto.active !== undefined) row.active = dto.active;
+    if (dto.settings) {
+      row.settings = await this.mergeSettings(
+        tenantId,
+        row.provider,
+        row.settings,
+        dto.settings,
+      );
+    }
+    return this.toView(await this.repo.save(row));
+  }
+
+  async remove(tenantId: string, id: string): Promise<void> {
+    const row = await this.findOwned(tenantId, id);
+    await this.repo.remove(row);
+  }
+
+  /**
+   * Inicia a conexão da conta com a loja (OAuth). Cada loja terá sua URL de
+   * autorização + callback; até lá a conexão fica indisponível.
+   */
+  async connect(tenantId: string, id: string): Promise<never> {
+    const row = await this.findOwned(tenantId, id);
+    throw new NotImplementedException(
+      `A conexão com ${MARKETPLACE_CATALOG[row.provider].name} ainda não está disponível.`,
+    );
+  }
+
+  /** Desconecta: apaga os tokens e mantém a configuração da conta. */
+  async disconnect(tenantId: string, id: string): Promise<IntegrationView> {
+    const row = await this.findOwned(tenantId, id);
+    Object.assign(row, {
+      status: IntegrationStatus.DISCONNECTED,
+      accessToken: null,
+      refreshToken: null,
+      tokenExpiresAt: null,
+      externalShopId: null,
+      shopName: null,
+      connectedAt: null,
+      lastError: null,
+    });
+    return this.toView(await this.repo.save(row));
+  }
+
+  // ── Internos ──────────────────────────────────────────────────
+
+  private async findOwned(
+    tenantId: string,
+    id: string,
+  ): Promise<MarketplaceIntegration> {
+    const row = await this.repo.findOneBy({ id, tenantId });
+    if (!row) throw new NotFoundException('Conta de integração não encontrada');
+    return row;
+  }
+
+  private defaultsFor(provider: MarketplaceProvider): IntegrationSettings {
+    return {
+      ...DEFAULT_INTEGRATION_SETTINGS,
+      importStatuses: [...MARKETPLACE_CATALOG[provider].defaultImportStatuses],
+      contentDeclaration: {
+        ...DEFAULT_INTEGRATION_SETTINGS.contentDeclaration,
+      },
+    };
+  }
+
+  /** Padrões da loja ← configuração salva ← alterações, já validadas. */
+  private async mergeSettings(
+    tenantId: string,
+    provider: MarketplaceProvider,
+    current: Partial<IntegrationSettings>,
+    patch?: IntegrationSettingsDto,
+  ): Promise<IntegrationSettings> {
+    const base = { ...this.defaultsFor(provider), ...current };
+    if (!patch) return base;
+
+    const { contentDeclaration, ...flat } = patch;
+    const defined = Object.fromEntries(
+      Object.entries(flat).filter(([, v]) => v !== undefined),
+    ) as Partial<IntegrationSettings>;
+    const merged: IntegrationSettings = { ...base, ...defined };
+
+    if (contentDeclaration) {
+      const cd = { ...base.contentDeclaration };
+      if (contentDeclaration.tradeName !== undefined)
+        cd.tradeName = trimOrNull(contentDeclaration.tradeName);
+      if (contentDeclaration.cnpj !== undefined)
+        cd.cnpj = digitsOrNull(contentDeclaration.cnpj);
+      if (contentDeclaration.cep !== undefined)
+        cd.cep = digitsOrNull(contentDeclaration.cep);
+      merged.contentDeclaration = cd;
+    }
+    if (patch.carrier !== undefined) merged.carrier = trimOrNull(patch.carrier);
+
+    this.assertStatuses(MARKETPLACE_CATALOG[provider], merged.importStatuses);
+    if (patch.sellerUserId)
+      await this.assertSeller(tenantId, patch.sellerUserId);
+
+    return merged;
+  }
+
+  private assertStatuses(catalog: MarketplaceCatalogEntry, statuses: string[]) {
+    const allowed = new Set(catalog.orderStatuses.map((s) => s.value));
+    const invalid = statuses.filter((s) => !allowed.has(s));
+    if (invalid.length)
+      throw new BadRequestException(
+        `Status inválido(s) para ${catalog.name}: ${invalid.join(', ')}`,
+      );
+  }
+
+  private async assertSeller(tenantId: string, userId: string) {
+    const exists = await this.userRepo.existsBy({ id: userId, tenantId });
+    if (!exists)
+      throw new BadRequestException('Vendedor não encontrado nesta empresa');
+  }
+
+  private toView(row: MarketplaceIntegration): IntegrationView {
+    const defaults = this.defaultsFor(row.provider);
+    return {
+      id: row.id,
+      provider: row.provider,
+      description: row.description,
+      active: row.active,
+      status: row.status,
+      shopName: row.shopName ?? null,
+      externalShopId: row.externalShopId ?? null,
+      settings: {
+        ...defaults,
+        ...row.settings,
+        contentDeclaration: {
+          ...defaults.contentDeclaration,
+          ...(row.settings?.contentDeclaration ?? {}),
+        },
+      },
+      connectedAt: row.connectedAt ?? null,
+      lastSyncAt: row.lastSyncAt ?? null,
+      lastError: row.lastError ?? null,
+      createdAt: row.createdAt,
+    };
+  }
+}

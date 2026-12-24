@@ -1,0 +1,70 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  ParseUUIDPipe,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
+import { CurrentUser } from '../../common/decorators/current-user.decorator';
+import { Roles } from '../../common/decorators/roles.decorator';
+import { RolesGuard } from '../../common/guards/roles.guard';
+import { UserRole } from '../../core/enums/enums';
+import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import type { AuthUser } from '../auth/strategies/jwt.strategy';
+import {
+  CreateIntegrationDto,
+  UpdateIntegrationDto,
+} from './dto/save-integration.dto';
+import { IntegrationsService } from './integrations.service';
+
+const IdParam = () => Param('id', new ParseUUIDPipe());
+
+@Controller('integrations')
+@UseGuards(JwtAuthGuard, RolesGuard)
+@Roles(UserRole.PROPRIETARIO, UserRole.ADMIN)
+export class IntegrationsController {
+  constructor(private readonly service: IntegrationsService) {}
+
+  /** Catálogo de lojas + contas da empresa */
+  @Get()
+  list(@CurrentUser() user: AuthUser) {
+    return this.service.list(user.tenantId);
+  }
+
+  @Post()
+  create(@CurrentUser() user: AuthUser, @Body() dto: CreateIntegrationDto) {
+    return this.service.create(user.tenantId, dto);
+  }
+
+  @Patch(':id')
+  update(
+    @CurrentUser() user: AuthUser,
+    @IdParam() id: string,
+    @Body() dto: UpdateIntegrationDto,
+  ) {
+    return this.service.update(user.tenantId, id, dto);
+  }
+
+  @Delete(':id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  remove(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.service.remove(user.tenantId, id);
+  }
+
+  @Post(':id/connect')
+  connect(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.service.connect(user.tenantId, id);
+  }
+
+  @Post(':id/disconnect')
+  @HttpCode(HttpStatus.OK)
+  disconnect(@CurrentUser() user: AuthUser, @IdParam() id: string) {
+    return this.service.disconnect(user.tenantId, id);
+  }
+}

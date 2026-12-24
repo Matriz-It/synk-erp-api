@@ -67,6 +67,8 @@ export enum TenantSegment {
   COMERCIO = 'comercio',
   INDUSTRIA = 'industria',
   SERVICOS = 'servicos',
+  ECOMMERCE = 'ecommerce',
+  LOGISTICA = 'logistica',
   OUTROS = 'outros',
 }
 
@@ -102,4 +104,16 @@ export enum NFeModalidadeFrete {
   PROPRIO_REMETENTE = '3',
   PROPRIO_DESTINATARIO = '4',
   SEM_FRETE = '9',
+}
+
+export enum MarketplaceProvider {
+  MERCADO_LIVRE = 'mercado_livre',
+  SHOPEE = 'shopee',
+  TIKTOK_SHOP = 'tiktok_shop',
+}
+
+export enum IntegrationStatus {
+  DISCONNECTED = 'disconnected',
+  CONNECTED = 'connected',
+  ERROR = 'error',
 }

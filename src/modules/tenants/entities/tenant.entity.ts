@@ -1,6 +1,10 @@
 import { Column, Entity, OneToMany } from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
-import { TenantPlan, TenantSegment, TenantStatus } from '../../../core/enums/enums';
+import {
+  TenantPlan,
+  TenantSegment,
+  TenantStatus,
+} from '../../../core/enums/enums';
 import { User } from '../../users/entities/user.entity';
 
 @Entity('tenants')
