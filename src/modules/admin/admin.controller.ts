@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   HttpCode,
   HttpStatus,
@@ -16,7 +17,9 @@ import { SkipBillingGate } from '../../common/decorators/skip-billing-gate.decor
 import { MarcarPagoDto } from '../faturas/dto/marcar-pago.dto';
 import { CreatePlanDto, UpdatePlanDto } from '../plans/dto/plan.dto';
 import { UpdateTenantBillingDto } from '../plans/dto/tenant-billing.dto';
+import { AdminDeletionService } from './admin-deletion.service';
 import { AdminService } from './admin.service';
+import { AdminDeleteTenantDto } from './dto/admin-delete-tenant.dto';
 import {
   AdminFaturasQueryDto,
   AdminTenantsQueryDto,
@@ -48,7 +51,10 @@ export class AdminAuthController {
 @SkipBillingGate()
 @UseGuards(PlatformAdminGuard)
 export class AdminController {
-  constructor(private readonly service: AdminService) {}
+  constructor(
+    private readonly service: AdminService,
+    private readonly deletion: AdminDeletionService,
+  ) {}
 
   @Get('overview')
   overview() {
@@ -71,6 +77,21 @@ export class AdminController {
     @Body() dto: UpdateTenantBillingDto,
   ) {
     return this.service.updateTenantBilling(id, dto);
+  }
+
+  /** Exclusão definitiva da empresa (e das incluídas no plano dela). */
+  @Delete('tenants/:id')
+  deleteTenant(
+    @Param('id', new ParseUUIDPipe()) id: string,
+    @Body() dto: AdminDeleteTenantDto,
+  ) {
+    return this.deletion.deleteTenant(id, dto.confirmName);
+  }
+
+  @Delete('users/:id')
+  @HttpCode(HttpStatus.NO_CONTENT)
+  deleteUser(@Param('id', new ParseUUIDPipe()) id: string) {
+    return this.deletion.deleteUser(id);
   }
 
   @Get('plans')

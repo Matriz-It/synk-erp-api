@@ -72,6 +72,8 @@ export interface TenantSnapshot {
   billingExempt: boolean;
   /** Empresa principal, quando esta é uma filha. */
   parent: { id: string; name: string } | null;
+  /** Empresas incluídas no plano desta (só na principal) */
+  children: { id: string; name: string }[];
   status: TenantStatus;
   state: TenantBillingState;
   trialEndsAt: string | null;
@@ -719,6 +721,11 @@ export class AdminService {
         negotiatedPrice: root.customMonthlyPrice !== null,
         billingExempt: root.billingExempt,
         parent: parent ? { id: parent.id, name: parent.name } : null,
+        children: parent
+          ? []
+          : tenants
+              .filter((c) => c.parentTenantId === t.id)
+              .map((c) => ({ id: c.id, name: c.name })),
         status: t.status,
         state,
         trialEndsAt: t.trialEndsAt ? t.trialEndsAt.toISOString() : null,
