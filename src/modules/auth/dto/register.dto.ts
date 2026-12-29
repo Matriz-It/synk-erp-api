@@ -6,10 +6,7 @@ import {
   IsString,
   MinLength,
 } from 'class-validator';
-import {
-  IsCnpj,
-  IsCpf,
-} from '../../../common/validators/cpf-cnpj.validator';
+import { IsCnpj, IsCpf } from '../../../common/validators/cpf-cnpj.validator';
 import { TenantSegment } from '../../../core/enums/enums';
 
 export class RegisterDto {

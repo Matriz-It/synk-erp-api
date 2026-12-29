@@ -1,4 +1,12 @@
-import { Body, Controller, Get, Param, Patch, Post, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  Param,
+  Patch,
+  Post,
+  UseGuards,
+} from '@nestjs/common';
 import { CurrentUser } from '../../common/decorators/current-user.decorator';
 import { Roles } from '../../common/decorators/roles.decorator';
 import { SkipBillingGate } from '../../common/decorators/skip-billing-gate.decorator';
@@ -33,7 +41,11 @@ export class FaturasController {
   }
 
   @Post(':id/pagamento')
-  pagar(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body() dto: PagarFaturaDto) {
+  pagar(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Body() dto: PagarFaturaDto,
+  ) {
     return this.service.pagar(id, u.tenantId, dto);
   }
 }

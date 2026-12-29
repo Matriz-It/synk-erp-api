@@ -1,4 +1,12 @@
-import { Body, Controller, Headers, HttpCode, Logger, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Headers,
+  HttpCode,
+  Logger,
+  Post,
+  Query,
+} from '@nestjs/common';
 import { SkipBillingGate } from '../../common/decorators/skip-billing-gate.decorator';
 import { MercadoPagoService } from '../mercadopago/mercadopago.service';
 import { FaturasService } from './faturas.service';
@@ -32,7 +40,12 @@ export class MercadoPagoWebhookController {
     @Query('data.id') dataId: string | undefined,
     @Body() body: MercadoPagoWebhookBody,
   ) {
-    this.mercadoPago.verifyWebhookSignature({ xSignature, xRequestId, dataId, toleranceSeconds: 300 });
+    this.mercadoPago.verifyWebhookSignature({
+      xSignature,
+      xRequestId,
+      dataId,
+      toleranceSeconds: 300,
+    });
 
     const id = dataId ?? body.data?.id;
     if (!id || body.type !== 'payment') return { received: true };
@@ -43,7 +56,9 @@ export class MercadoPagoWebhookController {
 
       const faturaId = payment.external_reference;
       if (!faturaId) {
-        this.logger.warn(`Payment ${id} aprovado sem external_reference — não é possível associar a uma fatura.`);
+        this.logger.warn(
+          `Payment ${id} aprovado sem external_reference — não é possível associar a uma fatura.`,
+        );
         return { received: true };
       }
 
@@ -55,7 +70,9 @@ export class MercadoPagoWebhookController {
         { mpPaymentId: String(id) },
       );
     } catch (err) {
-      this.logger.error(`Erro processando webhook payment (id=${id}): ${(err as Error).message}`);
+      this.logger.error(
+        `Erro processando webhook payment (id=${id}): ${(err as Error).message}`,
+      );
     }
 
     return { received: true };

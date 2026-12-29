@@ -72,10 +72,11 @@ export enum TenantSegment {
   OUTROS = 'outros',
 }
 
-export enum TenantPlan {
-  PRO = 'pro',
-  BUSINESS = 'business',
-  PERSONALIZADO = 'personalizado',
+/** Ciclo de cobrança da assinatura. O preço do plano é sempre guardado "por mês". */
+export enum BillingCycle {
+  MENSAL = 'mensal',
+  SEMESTRAL = 'semestral',
+  ANUAL = 'anual',
 }
 
 export enum TenantStatus {

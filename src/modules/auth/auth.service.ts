@@ -1,4 +1,9 @@
-import { Injectable, UnauthorizedException, BadRequestException, ForbiddenException } from '@nestjs/common';
+import {
+  Injectable,
+  UnauthorizedException,
+  BadRequestException,
+  ForbiddenException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
@@ -12,6 +17,7 @@ import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { JwtPayload } from './strategies/jwt.strategy';
+import { PlansService } from '../plans/plans.service';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -23,6 +29,7 @@ export class AuthService {
     private readonly jwtService: JwtService,
     private readonly config: ConfigService,
     private readonly faturasService: FaturasService,
+    private readonly plansService: PlansService,
   ) {}
 
   async register(dto: RegisterDto) {
@@ -55,7 +62,9 @@ export class AuthService {
       throw new UnauthorizedException('Credenciais inválidas');
 
     if (user.status === UserStatus.INACTIVE)
-      throw new UnauthorizedException('Usuário inativo. Contate o administrador.');
+      throw new UnauthorizedException(
+        'Usuário inativo. Contate o administrador.',
+      );
 
     return this.issueTokens(user.id, user.email, user.role, user.tenantId);
   }
@@ -92,10 +101,11 @@ export class AuthService {
    * `users.role` é só o papel na empresa de origem.
    */
   async getMe(userId: string, tenantId: string, role: UserRole) {
-    const [user, tenant, billing] = await Promise.all([
+    const [user, tenant, billing, eff] = await Promise.all([
       this.usersService.findById(userId),
       this.tenantsService.findById(tenantId),
       this.faturasService.getStatus(tenantId),
+      this.plansService.effective(tenantId),
     ]);
     return {
       user: {
@@ -109,7 +119,8 @@ export class AuthService {
         id: tenant?.id ?? tenantId,
         name: tenant?.name ?? '',
         document: tenant?.document ?? null,
-        plan: tenant?.plan ?? 'pro',
+        plan: eff.plan.code,
+        planName: eff.plan.name,
         segmento: tenant?.segmento ?? null,
         trialEndsAt: billing.trialEndsAt,
         billingBlocked: billing.blocked,
@@ -129,37 +140,60 @@ export class AuthService {
       name: tenant.name,
       document: tenant.document,
       segmento: tenant.segmento,
-      plan: tenant.plan,
+      plan: tenant.planCode,
       role,
       active: tenant.id === activeTenantId,
     }));
   }
 
   /** Cria uma empresa nova para o usuário e já entra nela. */
-  async createCompany(userId: string, currentRole: UserRole, dto: CreateCompanyDto) {
+  /**
+   * Cria uma empresa ligada à empresa principal da assinatura atual: ela usa o
+   * plano e a cobrança da principal e conta no limite de empresas (CNPJ) do plano.
+   */
+  async createCompany(
+    userId: string,
+    currentRole: UserRole,
+    activeTenantId: string,
+    dto: CreateCompanyDto,
+  ) {
     if (currentRole !== UserRole.PROPRIETARIO && currentRole !== UserRole.ADMIN)
-      throw new ForbiddenException('Apenas proprietários e administradores podem criar empresas.');
+      throw new ForbiddenException(
+        'Apenas proprietários e administradores podem criar empresas.',
+      );
 
     const user = await this.usersService.findById(userId);
     if (!user) throw new UnauthorizedException('Usuário não encontrado');
+
+    await this.plansService.assertWithinLimit(activeTenantId, 'companies');
+    const { root } = await this.plansService.effective(activeTenantId);
 
     const tenant = await this.tenantsService.createForUser(
       user.id,
       dto.name.trim(),
       dto.document,
       dto.segmento,
+      root.id,
     );
-    return this.issueTokens(user.id, user.email, UserRole.PROPRIETARIO, tenant.id);
+    return this.issueTokens(
+      user.id,
+      user.email,
+      UserRole.PROPRIETARIO,
+      tenant.id,
+    );
   }
 
   async switchCompany(userId: string, tenantId: string) {
     const user = await this.usersService.findById(userId);
     if (!user) throw new UnauthorizedException('Usuário não encontrado');
     if (user.status === UserStatus.INACTIVE)
-      throw new UnauthorizedException('Usuário inativo. Contate o administrador.');
+      throw new UnauthorizedException(
+        'Usuário inativo. Contate o administrador.',
+      );
 
     const role = await this.tenantsService.findRoleForUser(user, tenantId);
-    if (!role) throw new ForbiddenException('Você não tem acesso a esta empresa.');
+    if (!role)
+      throw new ForbiddenException('Você não tem acesso a esta empresa.');
 
     return this.issueTokens(user.id, user.email, role, tenantId);
   }

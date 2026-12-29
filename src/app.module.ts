@@ -8,6 +8,8 @@ import appConfig from './config/app.config';
 import databaseConfig from './config/database.config';
 import { AppController } from './app.controller';
 import { AppService } from './app.service';
+import { AdminModule } from './modules/admin/admin.module';
+import { PlansModule } from './modules/plans/plans.module';
 import { AuthModule } from './modules/auth/auth.module';
 import { BillsModule } from './modules/bills/bills.module';
 import { CashflowModule } from './modules/cashflow/cashflow.module';
@@ -38,8 +40,7 @@ import { UsersModule } from './modules/users/users.module';
     TypeOrmModule.forRootAsync({
       imports: [ConfigModule],
       inject: [ConfigService],
-      useFactory: (config: ConfigService) =>
-        config.get('database') as object,
+      useFactory: (config: ConfigService) => config.get('database') as object,
     }),
 
     ThrottlerModule.forRootAsync({
@@ -56,6 +57,8 @@ import { UsersModule } from './modules/users/users.module';
 
     ScheduleModule.forRoot(),
     AuthModule,
+    AdminModule,
+    PlansModule,
     FaturasModule,
     TenantsModule,
     TenantConfigModule,

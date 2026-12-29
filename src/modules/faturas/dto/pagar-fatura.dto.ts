@@ -1,10 +1,16 @@
 import { Type } from 'class-transformer';
 import {
-  IsEmail, IsIn, IsInt, IsOptional, IsPositive, IsString, ValidateNested,
+  IsEmail,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsPositive,
+  IsString,
+  ValidateNested,
 } from 'class-validator';
 
 class PayerIdentificationDto {
-  @IsString() type: string;   // 'CPF' | 'CNPJ'
+  @IsString() type: string; // 'CPF' | 'CNPJ'
   @IsString() number: string;
 }
 
@@ -22,18 +28,24 @@ export class PagarFaturaDto {
   @IsString()
   paymentMethodId: string; // 'visa' | 'master' | 'pix' | 'bolbradesco' etc.
 
-  @IsOptional() @IsString()
+  @IsOptional()
+  @IsString()
   token?: string; // cartão
 
-  @IsOptional() @IsInt() @IsPositive()
+  @IsOptional()
+  @IsInt()
+  @IsPositive()
   installments?: number; // cartão
 
-  @IsOptional() @IsInt()
+  @IsOptional()
+  @IsInt()
   issuerId?: number; // cartão
 
   @IsEmail()
   payerEmail: string;
 
-  @IsOptional() @ValidateNested() @Type(() => PayerIdentificationDto)
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PayerIdentificationDto)
   payerIdentification?: PayerIdentificationDto; // obrigatório na prática p/ boleto/PIX
 }

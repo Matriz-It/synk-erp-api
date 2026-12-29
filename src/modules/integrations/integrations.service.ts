@@ -17,6 +17,9 @@ import {
   CreateIntegrationDto,
   UpdateIntegrationDto,
 } from './dto/save-integration.dto';
+import { PlansService } from '../plans/plans.service';
+import type { AuthUser } from '../auth/strategies/jwt.strategy';
+import { MlAuthService } from './mercado-livre/ml-auth.service';
 import {
   DEFAULT_INTEGRATION_SETTINGS,
   IntegrationSettings,
@@ -50,6 +53,8 @@ export class IntegrationsService {
     private readonly repo: Repository<MarketplaceIntegration>,
     @InjectRepository(User)
     private readonly userRepo: Repository<User>,
+    private readonly plans: PlansService,
+    private readonly mlAuth: MlAuthService,
   ) {}
 
   /** Lojas suportadas e as contas da empresa. */
@@ -68,6 +73,7 @@ export class IntegrationsService {
     tenantId: string,
     dto: CreateIntegrationDto,
   ): Promise<IntegrationView> {
+    await this.plans.assertWithinLimit(tenantId, 'marketplaceStores');
     const settings = await this.mergeSettings(
       tenantId,
       dto.provider,
@@ -108,15 +114,29 @@ export class IntegrationsService {
     await this.repo.remove(row);
   }
 
-  /**
-   * Inicia a conexão da conta com a loja (OAuth). Cada loja terá sua URL de
-   * autorização + callback; até lá a conexão fica indisponível.
-   */
-  async connect(tenantId: string, id: string): Promise<never> {
+  /** Inicia a conexão da conta com a loja (OAuth): devolve a URL de login da loja. */
+  async connect(
+    tenantId: string,
+    id: string,
+    userId: string,
+  ): Promise<{ authorizationUrl: string }> {
     const row = await this.findOwned(tenantId, id);
+    if (row.provider === MarketplaceProvider.MERCADO_LIVRE) {
+      return { authorizationUrl: this.mlAuth.authorizationUrl(row, userId) };
+    }
     throw new NotImplementedException(
       `A conexão com ${MARKETPLACE_CATALOG[row.provider].name} ainda não está disponível.`,
     );
+  }
+
+  /** Conclui o login no Mercado Livre (chamado pelo front ao voltar do ML). */
+  async completeMercadoLivre(
+    user: AuthUser,
+    code: string,
+    state: string,
+  ): Promise<IntegrationView> {
+    const row = await this.mlAuth.complete(user.tenantId, user.id, code, state);
+    return this.toView(row);
   }
 
   /** Desconecta: apaga os tokens e mantém a configuração da conta. */

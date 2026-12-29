@@ -11,6 +11,7 @@ import { UserRole, UserStatus } from '../../core/enums/enums';
 import { User } from '../users/entities/user.entity';
 import { CreateEmployeeDto } from './dto/create-employee.dto';
 import { UpdateEmployeeDto } from './dto/update-employee.dto';
+import { PlansService } from '../plans/plans.service';
 
 const BCRYPT_ROUNDS = 12;
 
@@ -19,6 +20,7 @@ export class EmployeesService {
   constructor(
     @InjectRepository(User)
     private readonly repo: Repository<User>,
+    private readonly plans: PlansService,
   ) {}
 
   async list(tenantId: string) {
@@ -30,7 +32,10 @@ export class EmployeesService {
   }
 
   async create(tenantId: string, dto: CreateEmployeeDto) {
-    const existing = await this.repo.findOneBy({ email: dto.email.toLowerCase().trim() });
+    await this.plans.assertWithinLimit(tenantId, 'subaccounts');
+    const existing = await this.repo.findOneBy({
+      email: dto.email.toLowerCase().trim(),
+    });
     if (existing) throw new ConflictException('E-mail já cadastrado');
 
     const hashed = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);

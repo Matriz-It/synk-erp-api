@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
-import { TRIAL_DAYS } from '../../core/constants/billing.constants';
+import { DEFAULT_PLAN_CODE } from '../../core/constants/billing.constants';
 import { TenantSegment, UserRole } from '../../core/enums/enums';
 import { Tenant } from './entities/tenant.entity';
 import { UserTenant } from './entities/user-tenant.entity';
@@ -38,11 +38,12 @@ export class TenantsService {
     name: string,
     document?: string,
     segmento?: TenantSegment,
+    parentTenantId?: string,
   ): Promise<Tenant> {
     const normalized = await this.assertDocumentAvailable(document);
     return this.repo.manager.transaction(async (em) => {
       const tenant = await em.save(
-        this.buildTenant(name, normalized, segmento),
+        this.buildTenant(name, normalized, segmento, parentTenantId),
       );
       await em.save(
         em.create(UserTenant, {
@@ -115,17 +116,23 @@ export class TenantsService {
     return normalized;
   }
 
+  /**
+   * Empresa nova começa no plano gratuito (sem teste nem cobrança). Com
+   * `parentTenantId`, vira filha: usa o plano e a cobrança da principal.
+   */
   private buildTenant(
     name: string,
     document: string | null,
     segmento?: TenantSegment,
+    parentTenantId?: string,
   ): Tenant {
-    const trialEndsAt = new Date(Date.now() + TRIAL_DAYS * 24 * 60 * 60 * 1000);
     return this.repo.create({
       name,
       document,
       segmento: segmento ?? null,
-      trialEndsAt,
+      planCode: DEFAULT_PLAN_CODE,
+      parentTenantId: parentTenantId ?? null,
+      trialEndsAt: null,
     });
   }
 }

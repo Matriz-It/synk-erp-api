@@ -59,7 +59,7 @@ export class IntegrationsController {
 
   @Post(':id/connect')
   connect(@CurrentUser() user: AuthUser, @IdParam() id: string) {
-    return this.service.connect(user.tenantId, id);
+    return this.service.connect(user.tenantId, id, user.id);
   }
 
   @Post(':id/disconnect')

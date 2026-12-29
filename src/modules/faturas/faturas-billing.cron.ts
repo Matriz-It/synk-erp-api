@@ -12,7 +12,9 @@ export class FaturasBillingCron {
   async gerarFaturasIniciais(): Promise<void> {
     const total = await this.service.gerarFaturasIniciais();
     if (total > 0) {
-      this.logger.log(`${total} fatura(s) inicial(is) gerada(s) para tenants com trial expirado.`);
+      this.logger.log(
+        `${total} fatura(s) inicial(is) gerada(s) para tenants com trial expirado.`,
+      );
     }
   }
 }

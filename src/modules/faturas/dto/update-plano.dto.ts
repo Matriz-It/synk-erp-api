@@ -1,11 +1,12 @@
-import { IsIn } from 'class-validator';
-import { TenantPlan } from '../../../core/enums/enums';
+import { IsEnum, IsString, MaxLength } from 'class-validator';
+import { BillingCycle } from '../../../core/enums/enums';
 
-/**
- * Personalizado não entra aqui de propósito — é preço negociado, escolhido
- * via contato comercial, não self-service.
- */
+/** Troca de plano feita pela própria empresa (tela Configurações → Plano). */
 export class UpdatePlanoDto {
-  @IsIn([TenantPlan.PRO, TenantPlan.BUSINESS])
-  plan: TenantPlan.PRO | TenantPlan.BUSINESS;
+  @IsString()
+  @MaxLength(40)
+  plan: string;
+
+  @IsEnum(BillingCycle)
+  cycle: BillingCycle;
 }

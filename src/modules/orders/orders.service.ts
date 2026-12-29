@@ -5,7 +5,11 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { FinanceStatus, MovementType, OrderStatus } from '../../core/enums/enums';
+import {
+  FinanceStatus,
+  MovementType,
+  OrderStatus,
+} from '../../core/enums/enums';
 import { Client } from '../clients/entities/client.entity';
 import { ProductMovement } from '../products/entities/product-movement.entity';
 import { Product } from '../products/entities/product.entity';
@@ -17,29 +21,44 @@ import { ListOrdersDto } from './dto/list-orders.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
+import { PlansService } from '../plans/plans.service';
 
 @Injectable()
 export class OrdersService {
   constructor(
-    @InjectRepository(Order)          private readonly orderRepo: Repository<Order>,
-    @InjectRepository(OrderItem)      private readonly itemRepo: Repository<OrderItem>,
-    @InjectRepository(Product)        private readonly productRepo: Repository<Product>,
-    @InjectRepository(Client)         private readonly clientRepo: Repository<Client>,
-    @InjectRepository(Receivable)     private readonly receivableRepo: Repository<Receivable>,
-    @InjectRepository(ProductMovement) private readonly movementRepo: Repository<ProductMovement>,
-    @InjectRepository(Service)        private readonly serviceRepo: Repository<Service>,
+    @InjectRepository(Order) private readonly orderRepo: Repository<Order>,
+    @InjectRepository(OrderItem)
+    private readonly itemRepo: Repository<OrderItem>,
+    @InjectRepository(Product)
+    private readonly productRepo: Repository<Product>,
+    @InjectRepository(Client) private readonly clientRepo: Repository<Client>,
+    @InjectRepository(Receivable)
+    private readonly receivableRepo: Repository<Receivable>,
+    @InjectRepository(ProductMovement)
+    private readonly movementRepo: Repository<ProductMovement>,
+    @InjectRepository(Service)
+    private readonly serviceRepo: Repository<Service>,
     private readonly usersService: UsersService,
+    private readonly plans: PlansService,
   ) {}
 
   // Resolve o snapshot (nome/sku/preço) de um item — produto ou serviço
   private async resolveItemSnap(tenantId: string, item: CreateOrderItemDto) {
     if (!item.productId === !item.serviceId) {
-      throw new BadRequestException('Cada item deve ter productId ou serviceId');
+      throw new BadRequestException(
+        'Cada item deve ter productId ou serviceId',
+      );
     }
 
     if (item.productId) {
-      const product = await this.productRepo.findOneBy({ id: item.productId, tenantId });
-      if (!product) throw new NotFoundException(`Produto não encontrado: ${item.productId}`);
+      const product = await this.productRepo.findOneBy({
+        id: item.productId,
+        tenantId,
+      });
+      if (!product)
+        throw new NotFoundException(
+          `Produto não encontrado: ${item.productId}`,
+        );
       return {
         productId: product.id,
         serviceId: null,
@@ -49,8 +68,12 @@ export class OrdersService {
       };
     }
 
-    const service = await this.serviceRepo.findOneBy({ id: item.serviceId!, tenantId });
-    if (!service) throw new NotFoundException(`Serviço não encontrado: ${item.serviceId}`);
+    const service = await this.serviceRepo.findOneBy({
+      id: item.serviceId!,
+      tenantId,
+    });
+    if (!service)
+      throw new NotFoundException(`Serviço não encontrado: ${item.serviceId}`);
     return {
       productId: null,
       serviceId: service.id,
@@ -74,7 +97,7 @@ export class OrdersService {
     if (query.search) {
       const q = query.search.toLowerCase();
       qb.andWhere(
-        "(LOWER(client.razaoSocial) LIKE :q OR CAST(o.numero AS TEXT) LIKE :q)",
+        '(LOWER(client.razaoSocial) LIKE :q OR CAST(o.numero AS TEXT) LIKE :q)',
         { q: `%${q}%` },
       );
     }
@@ -91,11 +114,13 @@ export class OrdersService {
   }
 
   async create(tenantId: string, dto: CreateOrderDto) {
+    await this.plans.assertWithinLimit(tenantId, 'ordersPerMonth');
     // clientId é opcional — venda rápida permite "Consumidor Final" sem vínculo
     const client = dto.clientId
       ? await this.clientRepo.findOneBy({ id: dto.clientId, tenantId })
       : null;
-    if (dto.clientId && !client) throw new NotFoundException('Cliente não encontrado');
+    if (dto.clientId && !client)
+      throw new NotFoundException('Cliente não encontrado');
 
     const snaps = await Promise.all(
       dto.items.map((item) => this.resolveItemSnap(tenantId, item)),
@@ -176,9 +201,12 @@ export class OrdersService {
       order.status = dto.status;
     }
     if (dto.obs !== undefined) order.obs = dto.obs.trim() || null;
-    if (dto.descontoGlobal !== undefined) order.descontoGlobal = dto.descontoGlobal;
-    if (dto.formaPagamento !== undefined) order.formaPagamento = dto.formaPagamento?.trim() || null;
-    if (dto.dataPagamento !== undefined) order.dataPagamento = dto.dataPagamento || null;
+    if (dto.descontoGlobal !== undefined)
+      order.descontoGlobal = dto.descontoGlobal;
+    if (dto.formaPagamento !== undefined)
+      order.formaPagamento = dto.formaPagamento?.trim() || null;
+    if (dto.dataPagamento !== undefined)
+      order.dataPagamento = dto.dataPagamento || null;
 
     const saved = await this.orderRepo.save(order);
 
@@ -211,7 +239,8 @@ export class OrdersService {
     }
 
     saved.client = saved.clientId
-      ? (await this.clientRepo.findOneBy({ id: saved.clientId }) ?? undefined as any)
+      ? ((await this.clientRepo.findOneBy({ id: saved.clientId })) ??
+        (undefined as any))
       : null;
 
     // Gera conta a receber, saída de estoque e atualiza totais do cliente ao concluir
@@ -237,7 +266,10 @@ export class OrdersService {
 
   // ── Atualização de totais do cliente ────────────────────────────
 
-  private async atualizarTotaisCliente(clientId: string | null, tenantId: string): Promise<void> {
+  private async atualizarTotaisCliente(
+    clientId: string | null,
+    tenantId: string,
+  ): Promise<void> {
     if (!clientId) return; // venda rápida sem cliente vinculado
     // Recalcula a partir de todos os pedidos CONCLUÍDOS do cliente (fonte de verdade)
     const result = await this.orderRepo.query(
@@ -260,7 +292,7 @@ export class OrdersService {
       { id: clientId, tenantId },
       {
         totalPedidos: parseInt(total_pedidos, 10),
-        totalGasto:   parseFloat(total_gasto),
+        totalGasto: parseFloat(total_gasto),
       },
     );
   }
@@ -277,25 +309,30 @@ export class OrdersService {
       : await this.itemRepo.findBy({ orderId: order.id });
 
     const operador = userId
-      ? await this.usersService.findById(userId).then((u) => u?.name ?? u?.email ?? 'Sistema')
+      ? await this.usersService
+          .findById(userId)
+          .then((u) => u?.name ?? u?.email ?? 'Sistema')
       : 'Sistema';
 
     for (const item of items) {
       if (!item.productId) continue; // serviços não movimentam estoque
-      const product = await this.productRepo.findOneBy({ id: item.productId, tenantId });
+      const product = await this.productRepo.findOneBy({
+        id: item.productId,
+        tenantId,
+      });
       if (!product) continue;
 
       const saldoApos = Math.max(0, product.qtd - item.qtd);
 
       await this.movementRepo.save(
         this.movementRepo.create({
-          tipo:      MovementType.SAIDA,
-          qtd:       item.qtd,
-          motivo:    `Pedido de Venda #${order.numero} — concluído`,
+          tipo: MovementType.SAIDA,
+          qtd: item.qtd,
+          motivo: `Pedido de Venda #${order.numero} — concluído`,
           saldoApos,
           operador,
           productId: product.id,
-          userId:    userId || 'sistema',
+          userId: userId || 'sistema',
         }),
       );
 
@@ -315,22 +352,32 @@ export class OrdersService {
     const descricao = `Pedido de Venda #${order.numero}`;
 
     // Não duplica se já existe uma conta para este pedido
-    const existente = await this.receivableRepo.findOne({ where: { tenantId, descricao } });
+    const existente = await this.receivableRepo.findOne({
+      where: { tenantId, descricao },
+    });
     if (existente) return;
 
     const items = order.items?.length
       ? order.items
       : await this.itemRepo.findBy({ orderId: order.id });
 
-    const subtotal      = items.reduce((acc, i) => acc + i.preco * i.qtd, 0);
+    const subtotal = items.reduce((acc, i) => acc + i.preco * i.qtd, 0);
     const descontosItem = items.reduce((acc, i) => acc + i.desconto, 0);
-    const total         = Math.max(0, subtotal - descontosItem - (order.descontoGlobal ?? 0));
+    const total = Math.max(
+      0,
+      subtotal - descontosItem - (order.descontoGlobal ?? 0),
+    );
 
     if (total <= 0) return;
 
-    const hoje      = new Date().toISOString().split('T')[0];
-    const vencimento = order.dataPagamento
-      ?? (pago ? hoje : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0]);
+    const hoje = new Date().toISOString().split('T')[0];
+    const vencimento =
+      order.dataPagamento ??
+      (pago
+        ? hoje
+        : new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
+            .toISOString()
+            .split('T')[0]);
 
     const numResult = await this.receivableRepo.query(
       `SELECT COALESCE(MAX(numero), 0) + 1 AS next FROM receivables WHERE tenant_id = $1`,
@@ -341,17 +388,17 @@ export class OrdersService {
     await this.receivableRepo.save(
       this.receivableRepo.create({
         numero,
-        parceiro:   client?.razaoSocial ?? 'Não informado',
+        parceiro: client?.razaoSocial ?? 'Não informado',
         descricao,
-        valor:      total,
+        valor: total,
         vencimento,
-        status:     pago ? FinanceStatus.PAGO : FinanceStatus.ABERTO,
-        categoria:  'clientes',
-        obs:        order.obs,
+        status: pago ? FinanceStatus.PAGO : FinanceStatus.ABERTO,
+        categoria: 'clientes',
+        obs: order.obs,
         tenantId,
         // Se pago, registra data e valor recebido imediatamente
         ...(pago && {
-          pagoEm:    order.dataPagamento ?? hoje,
+          pagoEm: order.dataPagamento ?? hoje,
           valorPago: total,
         }),
       }),

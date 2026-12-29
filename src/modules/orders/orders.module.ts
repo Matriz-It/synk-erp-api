@@ -1,3 +1,4 @@
+import { PlansModule } from '../plans/plans.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { RolesGuard } from '../../common/guards/roles.guard';
@@ -14,7 +15,16 @@ import { OrdersService } from './orders.service';
 
 @Module({
   imports: [
-    TypeOrmModule.forFeature([Order, OrderItem, Product, Client, Receivable, ProductMovement, Service]),
+    TypeOrmModule.forFeature([
+      Order,
+      OrderItem,
+      Product,
+      Client,
+      Receivable,
+      ProductMovement,
+      Service,
+    ]),
+    PlansModule,
     UsersModule,
   ],
   controllers: [OrdersController],

@@ -77,7 +77,12 @@ export class AuthController {
   @UseGuards(JwtAuthGuard)
   @SkipBillingGate()
   createCompany(@CurrentUser() user: AuthUser, @Body() dto: CreateCompanyDto) {
-    return this.authService.createCompany(user.id, user.role, dto);
+    return this.authService.createCompany(
+      user.id,
+      user.role,
+      user.tenantId,
+      dto,
+    );
   }
 
   @Post('switch-company')
@@ -97,7 +102,10 @@ export class AuthController {
   @Patch('me/password')
   @HttpCode(HttpStatus.NO_CONTENT)
   @UseGuards(JwtAuthGuard)
-  changePassword(@CurrentUser() user: AuthUser, @Body() dto: ChangePasswordDto) {
+  changePassword(
+    @CurrentUser() user: AuthUser,
+    @Body() dto: ChangePasswordDto,
+  ) {
     return this.authService.changePassword(user.id, dto);
   }
 }

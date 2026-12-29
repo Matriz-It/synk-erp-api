@@ -1,3 +1,4 @@
+import { PlansModule } from '../plans/plans.module';
 import { Module } from '@nestjs/common';
 import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
@@ -10,7 +11,14 @@ import { JwtRefreshStrategy } from './strategies/jwt-refresh.strategy';
 import { JwtStrategy } from './strategies/jwt.strategy';
 
 @Module({
-  imports: [PassportModule, JwtModule.register({}), TenantsModule, UsersModule, FaturasModule],
+  imports: [
+    PassportModule,
+    JwtModule.register({}),
+    TenantsModule,
+    UsersModule,
+    FaturasModule,
+    PlansModule,
+  ],
   controllers: [AuthController],
   providers: [AuthService, JwtStrategy, JwtRefreshStrategy],
 })

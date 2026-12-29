@@ -106,16 +106,16 @@ export const DEFAULT_INTEGRATION_SETTINGS: IntegrationSettings = {
  * contas da mesma loja (ex: duas contas do Mercado Livre).
  *
  * As credenciais do app (client id/secret, partner key) são do Synk e ficam
- * em variáveis de ambiente. Por conta guardamos só os tokens do OAuth, que
- * nunca são devolvidos pela API (`select: false`).
+ * em variáveis de ambiente. Por conta guardamos só os tokens do OAuth,
+ * criptografados (SecretBox) e nunca devolvidos pela API (`select: false`).
  */
 @Entity('marketplace_integrations')
 @Index('IDX_marketplace_integrations_tenant', ['tenantId'])
-@Index(
-  'UQ_marketplace_integrations_shop',
-  ['tenantId', 'provider', 'externalShopId'],
-  { unique: true, where: '"external_shop_id" IS NOT NULL' },
-)
+/** Uma conta da loja (ex.: um vendedor do Mercado Livre) só pode estar ligada a uma conta do Synk. */
+@Index('UQ_marketplace_integrations_shop', ['provider', 'externalShopId'], {
+  unique: true,
+  where: '"external_shop_id" IS NOT NULL',
+})
 export class MarketplaceIntegration extends BaseEntity {
   @Column({ type: 'uuid', name: 'tenant_id' })
   tenantId: string;
