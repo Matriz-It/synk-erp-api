@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { envFiles } from './config/env-files';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ThrottlerModule } from '@nestjs/throttler';
@@ -34,7 +35,7 @@ import { UsersModule } from './modules/users/users.module';
     ConfigModule.forRoot({
       isGlobal: true,
       load: [appConfig, databaseConfig],
-      envFilePath: '.env',
+      envFilePath: envFiles(),
     }),
 
     TypeOrmModule.forRootAsync({

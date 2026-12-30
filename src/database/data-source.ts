@@ -2,8 +2,10 @@ import 'reflect-metadata';
 import { DataSource } from 'typeorm';
 import { config } from 'dotenv';
 import { join } from 'path';
+import { envFiles } from '../config/env-files';
 
-config();
+// Mesmo arquivo de ambiente da API (.env.dev / .env.prd)
+config({ path: envFiles(), quiet: true });
 
 const url = process.env.DATABASE_URL;
 

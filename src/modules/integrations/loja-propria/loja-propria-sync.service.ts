@@ -147,8 +147,10 @@ export class LojaPropriaSyncService {
           throw new BadRequestException(this.store.errorMessage(err));
         }
 
+        // A listagem da loja traz também os excluídos (deletedAt): esses não entram
+        const live = all.filter((p) => !p.deletedAt);
         const summary: ProductImportSummary = {
-          storeProducts: all.length,
+          storeProducts: live.length,
           kits: 0,
           linked: 0,
           created: 0,
@@ -160,7 +162,7 @@ export class LojaPropriaSyncService {
         };
         const label = this.labelOf(row);
 
-        for (const p of all) {
+        for (const p of live) {
           if (p.isKit) {
             summary.kits++;
             continue;
