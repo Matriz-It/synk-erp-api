@@ -61,6 +61,8 @@ export interface ProductImportSummary {
   stockManaged: boolean;
   /** Problema ao enviar o estoque ou ligar o controle na loja */
   stockError: string | null;
+  /** Mercado Livre: anúncios no Full (estoque no armazém do ML) */
+  full?: number;
 }
 
 /** Erro de regra (dado inconsistente): a mensagem vai para o usuário */

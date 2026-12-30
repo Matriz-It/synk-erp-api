@@ -162,6 +162,28 @@ export class PlansService implements OnModuleInit {
     return this.effectiveFor(tenant);
   }
 
+  /**
+   * Empresas do grupo (principal + filhas), na ordem: principal primeiro.
+   * Configurações de grupo (integrações, fiscal) ficam na principal.
+   */
+  async groupOf(tenantId: string): Promise<{
+    rootId: string;
+    companies: { id: string; name: string; document: string | null }[];
+  }> {
+    const tenant = await this.tenantRepo.findOneBy({ id: tenantId });
+    if (!tenant) throw new NotFoundException('Empresa não encontrada');
+    const rootId = tenant.parentTenantId ?? tenant.id;
+    const rows = await this.tenantRepo.find({
+      where: [{ id: rootId }, { parentTenantId: rootId }],
+      select: { id: true, name: true, document: true, createdAt: true },
+      order: { createdAt: 'ASC' },
+    });
+    const companies = rows
+      .sort((a, b) => (a.id === rootId ? -1 : b.id === rootId ? 1 : 0))
+      .map((t) => ({ id: t.id, name: t.name, document: t.document }));
+    return { rootId, companies };
+  }
+
   async effectiveFor(tenant: Tenant): Promise<EffectivePlan> {
     const root =
       (tenant.parentTenantId &&

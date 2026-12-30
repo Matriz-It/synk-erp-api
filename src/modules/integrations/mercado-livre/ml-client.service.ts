@@ -30,6 +30,57 @@ export class MlClientService {
     return this.request<T>(integrationId, 'PUT', path, body);
   }
 
+  /**
+   * Baixa um arquivo (ex.: etiquetas em PDF/ZPL). Mesmo cuidado com o token;
+   * erros 4xx/5xx sobem como MlApiError.
+   */
+  async download(
+    integrationId: string,
+    path: string,
+    query?: Record<string, string | number>,
+  ): Promise<{ data: Buffer; contentType: string }> {
+    const url = new URL(path, ML_API_URL);
+    for (const [k, v] of Object.entries(query ?? {}))
+      url.searchParams.set(k, String(v));
+
+    const call = async (token: string) => {
+      const res = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}` },
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok) {
+        const text = await res.text();
+        let body: unknown = text;
+        try {
+          body = JSON.parse(text);
+        } catch {
+          /* texto puro */
+        }
+        const b = (typeof body === 'object' && body) || {};
+        const message =
+          'message' in b && typeof b.message === 'string'
+            ? b.message
+            : `Mercado Livre respondeu ${res.status}`;
+        const code =
+          'error' in b && typeof b.error === 'string' ? b.error : null;
+        throw new MlApiError(res.status, code, message, body);
+      }
+      return {
+        data: Buffer.from(await res.arrayBuffer()),
+        contentType:
+          res.headers.get('content-type') ?? 'application/octet-stream',
+      };
+    };
+
+    const token = await this.auth.accessToken(integrationId);
+    try {
+      return await call(token);
+    } catch (err) {
+      if (!isTokenRejected(err)) throw err;
+      return call(await this.auth.accessToken(integrationId, true));
+    }
+  }
+
   async request<T>(
     integrationId: string,
     method: Method,

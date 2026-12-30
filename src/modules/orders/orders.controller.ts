@@ -33,6 +33,18 @@ export class OrdersController {
     return this.service.list(user.tenantId, query);
   }
 
+  /** Quantos pedidos há em cada etapa do fluxo de expedição */
+  @Get('stages')
+  stages(@CurrentUser() user: AuthUser) {
+    return this.service.stageCounts(user.tenantId);
+  }
+
+  /** Tira o pedido de "Para reservar" (a mercadoria está disponível) */
+  @Post(':id/release-stock')
+  releaseStock(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.service.releaseStockHold(user.tenantId, id);
+  }
+
   @Post()
   create(@CurrentUser() user: AuthUser, @Body() dto: CreateOrderDto) {
     return this.service.create(user.tenantId, dto);

@@ -27,6 +27,7 @@ import { ServicesModule } from './modules/services/services.module';
 import { TenantsModule } from './modules/tenants/tenants.module';
 import { TenantConfigModule } from './modules/tenant-config/tenant-config.module';
 import { IntegrationsModule } from './modules/integrations/integrations.module';
+import { FiscalModule } from './modules/fiscal/fiscal.module';
 import { SuppliersModule } from './modules/suppliers/suppliers.module';
 import { UsersModule } from './modules/users/users.module';
 
@@ -64,6 +65,7 @@ import { UsersModule } from './modules/users/users.module';
     TenantsModule,
     TenantConfigModule,
     IntegrationsModule,
+    FiscalModule,
     UsersModule,
     EmployeesModule,
     ProductsModule,

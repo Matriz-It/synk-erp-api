@@ -5,7 +5,7 @@ import {
   NotImplementedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { In, Repository } from 'typeorm';
 import {
   MARKETPLACE_CATALOG,
   MarketplaceCatalogEntry,
@@ -20,6 +20,7 @@ import {
 import { PlansService } from '../plans/plans.service';
 import type { AuthUser } from '../auth/strategies/jwt.strategy';
 import { MlAuthService } from './mercado-livre/ml-auth.service';
+import { MlSyncService } from './mercado-livre/ml-sync.service';
 import { LojaPropriaService } from './loja-propria/loja-propria.service';
 import {
   LojaPropriaSyncService,
@@ -35,6 +36,8 @@ import {
 
 export interface IntegrationView {
   id: string;
+  /** Empresa do grupo dona da loja */
+  companyId: string;
   provider: MarketplaceProvider;
   description: string;
   active: boolean;
@@ -70,27 +73,31 @@ export class IntegrationsService {
     private readonly mlAuth: MlAuthService,
     private readonly lojaPropria: LojaPropriaService,
     private readonly lojaPropriaSync: LojaPropriaSyncService,
+    private readonly mlSync: MlSyncService,
     @InjectRepository(MarketplaceLink)
     private readonly links: Repository<MarketplaceLink>,
   ) {}
 
-  /** Lojas suportadas e as contas da empresa. */
+  /** Lojas suportadas e as contas de todas as empresas do grupo. */
   async list(tenantId: string) {
+    const { companies } = await this.plans.groupOf(tenantId);
+    const ids = companies.map((c) => c.id);
     const rows = await this.repo.find({
-      where: { tenantId },
+      where: { tenantId: In(ids) },
       order: { createdAt: 'ASC' },
     });
     const counts: { id: string; n: number }[] = await this.links
       .createQueryBuilder('l')
       .select('l.integration_id', 'id')
       .addSelect('COUNT(*)::int', 'n')
-      .where('l.tenant_id = :tenantId', { tenantId })
-      .andWhere(`l.kind = 'product'`)
+      .where('l.tenant_id IN (:...ids)', { ids })
+      .andWhere(`l.kind IN ('product', 'listing')`)
       .groupBy('l.integration_id')
       .getRawMany();
     const linked = new Map(counts.map((c) => [c.id, c.n]));
     return {
       catalog: Object.values(MARKETPLACE_CATALOG),
+      companies,
       accounts: rows.map((r) => this.toView(r, linked.get(r.id) ?? 0)),
     };
   }
@@ -100,14 +107,21 @@ export class IntegrationsService {
     dto: CreateIntegrationDto,
   ): Promise<IntegrationView> {
     await this.plans.assertWithinLimit(tenantId, 'marketplaceStores');
+    let companyId = tenantId;
+    if (dto.companyId && dto.companyId !== tenantId) {
+      const { companies } = await this.plans.groupOf(tenantId);
+      if (!companies.some((c) => c.id === dto.companyId))
+        throw new BadRequestException('Empresa não encontrada no seu grupo.');
+      companyId = dto.companyId;
+    }
     const settings = await this.mergeSettings(
-      tenantId,
+      companyId,
       dto.provider,
       {},
       dto.settings,
     );
     const row = this.repo.create({
-      tenantId,
+      tenantId: companyId,
       provider: dto.provider,
       description: dto.description.trim(),
       active: dto.active ?? true,
@@ -126,7 +140,7 @@ export class IntegrationsService {
     if (dto.active !== undefined) row.active = dto.active;
     if (dto.settings) {
       row.settings = await this.mergeSettings(
-        tenantId,
+        row.tenantId,
         row.provider,
         row.settings,
         dto.settings,
@@ -172,7 +186,13 @@ export class IntegrationsService {
     code: string,
     state: string,
   ): Promise<IntegrationView> {
-    const row = await this.mlAuth.complete(user.tenantId, user.id, code, state);
+    const { companies } = await this.plans.groupOf(user.tenantId);
+    const row = await this.mlAuth.complete(
+      companies.map((c) => c.id),
+      user.id,
+      code,
+      state,
+    );
     return this.view(row);
   }
 
@@ -199,22 +219,26 @@ export class IntegrationsService {
     };
   }
 
-  /** Site próprio: primeira sincronização (ou nova conferência) de produtos. */
+  /** Primeira sincronização (ou nova conferência) de produtos/anúncios. */
   async syncProducts(
     tenantId: string,
     id: string,
     stockSource: StockSource,
   ): Promise<{ account: IntegrationView; summary: ProductImportSummary }> {
     const row = await this.findOwned(tenantId, id);
-    if (row.provider !== MarketplaceProvider.LOJA_PROPRIA)
-      throw new BadRequestException('Esta conta não é de site próprio.');
-    const summary = await this.lojaPropriaSync.importProducts(row, stockSource);
-    const fresh = await this.findOwned(tenantId, id);
-    const linked = await this.links.countBy({
-      integrationId: id,
-      kind: 'product',
-    });
-    return { account: this.toView(fresh, linked), summary };
+    let summary: ProductImportSummary;
+    if (row.provider === MarketplaceProvider.LOJA_PROPRIA)
+      summary = await this.lojaPropriaSync.importProducts(row, stockSource);
+    else if (row.provider === MarketplaceProvider.MERCADO_LIVRE)
+      summary = await this.mlSync.importListings(row, stockSource);
+    else
+      throw new BadRequestException(
+        `A sincronização com ${MARKETPLACE_CATALOG[row.provider].name} ainda não está disponível.`,
+      );
+    return {
+      account: await this.view(await this.findOwned(tenantId, id)),
+      summary,
+    };
   }
 
   /** Desconecta: apaga os tokens e mantém a configuração da conta. */
@@ -247,7 +271,12 @@ export class IntegrationsService {
     tenantId: string,
     id: string,
   ): Promise<MarketplaceIntegration> {
-    const row = await this.repo.findOneBy({ id, tenantId });
+    // Qualquer empresa do grupo: as integrações são do grupo todo
+    const { companies } = await this.plans.groupOf(tenantId);
+    const row = await this.repo.findOneBy({
+      id,
+      tenantId: In(companies.map((c) => c.id)),
+    });
     if (!row) throw new NotFoundException('Conta de integração não encontrada');
     return row;
   }
@@ -316,7 +345,7 @@ export class IntegrationsService {
   private async view(row: MarketplaceIntegration): Promise<IntegrationView> {
     const linked = await this.links.countBy({
       integrationId: row.id,
-      kind: 'product',
+      kind: In(['product', 'listing']),
     });
     return this.toView(row, linked);
   }
@@ -328,6 +357,7 @@ export class IntegrationsService {
     const defaults = this.defaultsFor(row.provider);
     return {
       id: row.id,
+      companyId: row.tenantId,
       provider: row.provider,
       description: row.description,
       active: row.active,

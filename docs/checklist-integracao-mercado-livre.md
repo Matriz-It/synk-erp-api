@@ -32,7 +32,7 @@ Dois bloqueios fora da integração:
 | 🟡 | Fila de tarefas em segundo plano | As notificações já são guardadas na tabela `marketplace_notifications` (pendentes = `processed_at` nulo). Falta o processador que lê a fila — entra com a fase 4 |
 | ✅ | Criptografia dos tokens | AES-256-GCM (`common/crypto/secret-box.ts`), chave derivada do `APP_SECRET`. **Trocar o `APP_SECRET` obriga a reconectar as contas** |
 | ⬜ | Log de sincronização | Tabela com cada evento (o quê, quando, sucesso/erro), visível na tela da integração. Alimenta `lastSyncAt` e `lastError`, que já existem. Entra com a fase 2 |
-| ⬜ | Vínculo externo genérico | Tabela `marketplace_links` (conta, tipo, id no ML, id no Synk) para anúncios, pedidos, envios e perguntas. Evita duplicar pedido e permite reprocessar. Entra com a fase 2 |
+| ✅ | Vínculo externo genérico | `marketplace_links` com tipos `listing` (anúncio/variação), `order` e `shipment`, e os dados do anúncio em `meta` |
 
 ## Fase 1 — Conectar conta (P0)
 
@@ -63,8 +63,8 @@ Dois bloqueios fora da integração:
 
 | P | | Item | Detalhe |
 |---|---|---|---|
-| P0 | ⬜ | Importar anúncios da conta | `GET /users/{id}/items/search` + `GET /items?ids=` (até 20 por chamada). Ativos, pausados e encerrados |
-| P0 | ⬜ | Casar anúncio ↔ produto | Automático por SKU (`seller_custom_field` ou atributo `SELLER_SKU`), inclusive por variação. Tela para casar manualmente o que sobrar |
+| P0 | ✅ | Importar anúncios da conta | "Sincronizar anúncios": busca ativos e pausados (`search_type=scan`) e lê em lotes de 20 com `include_attributes=all`. Cada variação é uma unidade |
+| P0 | 🟡 | Casar anúncio ↔ produto | ✅ Automático pelo SKU (`seller_custom_field` ou `SELLER_SKU`), inclusive por variação; sem produto no Synk, cria (sem SKU, usa o código MLB). ⬜ Tela para casar à mão |
 | P1 | ⬜ | Lista de anúncios no Synk | Status, preço, estoque, vendas, tipo (Clássico/Premium), logística (Full/Flex/Coleta), saúde/qualidade |
 | P1 | ⬜ | Editar anúncio | Preço, estoque, título, fotos, descrição (`/items/{id}/description`), pausar/ativar/encerrar |
 | P1 | ⬜ | Edição em massa | Preço e estoque de vários anúncios de uma vez (planilha ou tela) |
@@ -77,11 +77,11 @@ Dois bloqueios fora da integração:
 
 | P | | Item | Detalhe |
 |---|---|---|---|
-| P0 | ⬜ | Estoque do Synk → ML | Ao mudar o estoque (venda, compra, ajuste), atualizar `available_quantity` de todos os anúncios casados, em fila e com repetição |
-| P0 | ⬜ | Baixa de estoque na venda ML | Pedido pago reserva e baixa o estoque no Synk (usa `product_movements`, que já existe) |
+| P0 | ✅ | Estoque do Synk → ML | Fila a cada 15 s: só envia quando o saldo muda (`last_sent_qty`). Variações vão juntas no `PUT /items` (todas, para não apagar nenhuma). Recusas do ML ficam no vínculo sem repetir |
+| P0 | ✅ | Baixa de estoque na venda ML | Venda paga vira pedido concluído e baixa o estoque. Full e vendas anteriores à sincronização não baixam |
 | P1 | ✅/⬜ | Kits e composição | O Synk já tem `product_components`; falta usar no cálculo de estoque do anúncio (estoque do kit = menor componente) |
-| P1 | ⬜ | Estoque de segurança por canal | Anunciar estoque menor que o real para evitar venda sem estoque |
-| P1 | ⬜ | Estoque Full separado | Ler o estoque no armazém Full (`/inventories/{id}/stock/fulfillment`), que **não** é controlado pelo vendedor. Alerta de estoque baixo no Full |
+| P1 | ✅ | Estoque de segurança por canal | `stockSafetyMargin` da conta |
+| P1 | 🟡 | Estoque Full separado | ✅ Anúncios Full são vinculados e não recebem saldo do Synk. ⬜ Ler o estoque do armazém Full e alertar |
 | P1 | ⬜ | Flex + Full no mesmo anúncio | Se o Full zera, o ML pausa o anúncio mesmo com estoque Flex: tratar e avisar |
 | P1 | ⬜ | Preço Synk → ML | Regra por canal (custo + margem + tarifa do ML + frete) |
 | P2 | ⬜ | Calculadora de tarifas | Tarifa de venda por categoria e tipo de anúncio (`/sites/MLB/listing_prices`) para mostrar a margem real |
@@ -90,17 +90,17 @@ Dois bloqueios fora da integração:
 
 | P | | Item | Detalhe |
 |---|---|---|---|
-| P0 | 🟡 | Receber notificações | ✅ Rota pública `/integrations/mercado_livre/notifications`: valida o `application_id`, ignora duplicadas, liga à conta e grava. ⬜ Processar cada tópico (`orders_v2`, `shipments`, `items`, `questions`, `messages`, `claims`) |
-| P0 | ⬜ | Recuperar notificações perdidas | `GET /missed_feeds?app_id=` periodicamente, e reimportação manual por período |
-| P0 | ⬜ | Importar pedido | `GET /orders/{id}`: itens, quantidades, preços, tarifa do ML, frete, comprador, pagamento, status |
-| P0 | ⬜ | Carrinho (pack) | Vários pedidos de uma compra vêm agrupados num `pack_id`: tratar como uma expedição e uma NF-e |
-| P0 | ⬜ | Dados de faturamento do comprador | CPF/CNPJ e endereço fiscal (`/orders/{id}/billing_info`) para a NF-e |
-| P0 | ⬜ | Pedido no Synk ligado ao canal | Hoje `orders` não tem origem nem id externo: adicionar canal, conta, nº do pedido ML, pack, tipo de logística |
-| P0 | ⬜ | Status sincronizado | Pago, cancelado, devolvido, entregue → status do Synk (hoje: pendente, em andamento, entregue, concluído) e estorno do estoque no cancelamento |
-| P0 | ⬜ | Comprador como cliente | Criar/atualizar o cliente no cadastro (`clients`, que já existe) |
-| P1 | ⬜ | Importar pedidos antigos | Ao conectar: últimos 30–90 dias (`/orders/search?seller=`) |
-| P1 | ⬜ | Tela de pedidos por canal | Filtros por conta, status, logística, data limite de envio |
-| P1 | ⬜ | Financeiro | Lançar a receita líquida (valor − tarifa − frete) em contas a receber, com a data de liberação do Mercado Pago |
+| P0 | 🟡 | Receber notificações | ✅ Fila processada a cada 15 s com nova tentativa espaçada: `orders_v2`, `shipments`, `items`. ⬜ `questions`, `messages`, `claims` |
+| P0 | 🟡 | Recuperar notificações perdidas | ✅ Conferência a cada 5 min (`/orders/search` por data de atualização; o cursor só avança sem erro) e atualização dos envios em andamento. ⬜ `missed_feeds` e reimportação manual por período |
+| P0 | ✅ | Importar pedido | Itens, preço, tarifa, frete, comprador, pagamento, envio, foto do anúncio |
+| P0 | 🟡 | Carrinho (pack) | ✅ Nº do carrinho no pedido e selo "Carrinho". ⬜ Juntar os pedidos do carrinho numa expedição/NF-e |
+| P0 | ✅ | Dados de faturamento do comprador | `billing_info`: com CPF/CNPJ cria/atualiza o cliente com o endereço de entrega |
+| P0 | ✅ | Pedido no Synk ligado ao canal | `origin_*`, `etapa` e `channel_data` (comprador, envio, rastreio, logística, itens) |
+| P0 | ✅ | Status sincronizado | Pago → concluído; cancelado → cancelado com estorno do estoque; envio → etapa (emitir, enviar, imprimir, retirada, full, enviado, entregue) |
+| P0 | ✅ | Comprador como cliente | Quando o ML libera o documento; senão o comprador aparece no pedido |
+| P1 | ✅ | Importar pedidos antigos | Na primeira sincronização: últimos 30 dias ainda não enviados, sem baixar estoque |
+| P1 | ✅ | Tela de pedidos por canal | Vendas › Pedidos com barra de etapas (Para reservar, emitir, enviar, imprimir, retirada, Full, enviados, entregues, cancelados) e cartões no estilo UpSeller |
+| P1 | 🟡 | Financeiro | ✅ Tarifa e frete no pedido. ⬜ Conta a receber pelo valor líquido e data de liberação do Mercado Pago (hoje entra pelo valor bruto) |
 
 ## Fase 5 — Envios, etiquetas e NF-e (P0/P1)
 
@@ -109,11 +109,11 @@ Dois bloqueios fora da integração:
 | P0 | ⬜ | **Emissão de NF-e real** | Ver `docs/levantamento-nfe-nfce.md`. Bloqueia esta fase |
 | P0 | ⬜ | NF-e a partir do pedido ML | Um clique (e em lote) gera a NF-e com os dados do comprador e do produto |
 | P0 | ⬜ | Enviar NF-e ao ML | Subir o XML no pack (`/packs/{id}/fiscal_documents`). O ML só libera a etiqueta depois disso |
-| P0 | ⬜ | Imprimir etiqueta | `GET /shipment_labels` em PDF e ZPL (impressora térmica), uma ou em lote |
-| P1 | ⬜ | Fila de expedição | Separar → embalar → etiqueta → despachado. Lista de separação (picking) agrupada por produto |
+| P0 | ✅ | Imprimir etiqueta | PDF ou ZPL (térmica), uma ou várias de uma vez (até 50). Depois de imprimir, o pedido vai para "Para retirada" |
+| P1 | 🟡 | Fila de expedição | ✅ Etapas e "Liberar para envio" (Para reservar). ⬜ Lista de separação (picking) |
 | P1 | ⬜ | Bipagem / conferência | Ler o código de barras para conferir o item antes de fechar o pacote |
-| P1 | ⬜ | Rastreio e status do envio | `GET /shipments/{id}`: pronto para envio, enviado, entregue, atrasado; data limite de postagem |
-| P1 | ⬜ | Tipos de logística | Coleta / Agência (Mercado Envios), **Flex** (entrega própria, no mesmo dia), **Full** (o ML envia; só acompanhar e baixar estoque Full) |
+| P1 | ✅ | Rastreio e status do envio | Rastreio, situação, prazo para despachar e contagem regressiva |
+| P1 | ✅ | Tipos de logística | Coleta, Agência, Flex e Full identificados no pedido; Full só acompanha |
 | P2 | ⬜ | Coleta agendada e romaneio | Lista do que vai na coleta do dia |
 
 ## Fase 6 — Atendimento (P1)

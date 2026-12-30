@@ -3,7 +3,29 @@ import { BaseEntity } from '../../../common/entities/base.entity';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { MarketplaceIntegration } from './marketplace-integration.entity';
 
-export type MarketplaceLinkKind = 'product' | 'order';
+/**
+ * - product: produto do site próprio (chave = SKU);
+ * - listing: anúncio do Mercado Livre (chave = MLB123 ou MLB123:variação);
+ * - order: pedido do canal; shipment: envio do pedido (chave = id do envio).
+ */
+export type MarketplaceLinkKind = 'product' | 'listing' | 'order' | 'shipment';
+
+/** Dados do anúncio guardados no vínculo (Mercado Livre) */
+export interface ListingMeta {
+  itemId?: string;
+  variationId?: string | null;
+  title?: string;
+  variation?: string | null;
+  sku?: string | null;
+  status?: string;
+  permalink?: string | null;
+  thumbnail?: string | null;
+  price?: number;
+  listingType?: string | null;
+  logisticType?: string | null;
+  /** Full: o estoque fica no armazém do ML e não é enviado pelo Synk */
+  full?: boolean;
+}
 
 const decimalOrNull = {
   to: (v: number | null) => v,
@@ -87,4 +109,7 @@ export class MarketplaceLink extends BaseEntity {
 
   @Column({ type: 'text', name: 'last_error', nullable: true })
   lastError: string | null;
+
+  @Column({ type: 'jsonb', default: () => "'{}'" })
+  meta: ListingMeta;
 }

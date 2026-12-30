@@ -1,12 +1,21 @@
 import { MarketplaceIntegration } from '../../integrations/entities/marketplace-integration.entity';
-import { Column, Entity, JoinColumn, ManyToOne, OneToMany } from 'typeorm';
+import {
+  Column,
+  Entity,
+  Index,
+  JoinColumn,
+  ManyToOne,
+  OneToMany,
+} from 'typeorm';
 import { BaseEntity } from '../../../common/entities/base.entity';
 import { OrderStatus } from '../../../core/enums/enums';
 import { Client } from '../../clients/entities/client.entity';
 import { Tenant } from '../../tenants/entities/tenant.entity';
 import { OrderItem } from './order-item.entity';
+import type { OrderChannelData, OrderStage } from '../channel-data';
 
 @Entity('orders')
+@Index('IDX_orders_tenant_etapa', ['tenantId', 'etapa'])
 export class Order extends BaseEntity {
   @Column()
   numero: number;
@@ -84,6 +93,14 @@ export class Order extends BaseEntity {
     nullable: true,
   })
   originNumber: string | null;
+
+  /** Etapa no fluxo de expedição (só pedidos de canais com envio) */
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  etapa: OrderStage | null;
+
+  /** Dados do canal: comprador, envio, rastreio, itens como vieram */
+  @Column({ name: 'channel_data', type: 'jsonb', nullable: true })
+  channelData: OrderChannelData | null;
 
   @Column({ name: 'tenant_id' })
   tenantId: string;

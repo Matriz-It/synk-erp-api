@@ -5,6 +5,7 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  IsUUID,
   MaxLength,
   ValidateNested,
 } from 'class-validator';
@@ -21,6 +22,11 @@ export class CreateIntegrationDto {
   description: string;
 
   @IsOptional() @IsBoolean() active?: boolean;
+
+  /** Empresa do grupo dona da loja (recebe pedidos e estoque). Padrão: a selecionada */
+  @IsOptional()
+  @IsUUID()
+  companyId?: string;
 
   @IsOptional()
   @ValidateNested()

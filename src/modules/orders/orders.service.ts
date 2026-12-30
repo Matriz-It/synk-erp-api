@@ -22,6 +22,12 @@ import { UpdateOrderDto } from './dto/update-order.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import { PlansService } from '../plans/plans.service';
+import {
+  OrderChannelData,
+  OrderStage,
+  ORDER_STAGES,
+  stageOf,
+} from './channel-data';
 
 /** Pedido vindo de um canal de venda, já com os itens resolvidos para produtos do Synk. */
 export interface ChannelOrderInput {
@@ -43,6 +49,8 @@ export interface ChannelOrderInput {
   descontoGlobal: number;
   formaPagamento: string | null;
   dataPagamento: string | null;
+  /** Dados do canal (envio, comprador…): liga o pedido ao fluxo de expedição */
+  channelData?: OrderChannelData | null;
   items: {
     productId: string;
     nome: string;
@@ -129,11 +137,18 @@ export class OrdersService {
     if (query.status) {
       qb.andWhere('o.status = :status', { status: query.status });
     }
+    if (query.etapa) {
+      qb.andWhere('o.etapa = :etapa', { etapa: query.etapa });
+    }
 
     if (query.search) {
       const q = query.search.toLowerCase();
       qb.andWhere(
-        '(LOWER(client.razaoSocial) LIKE :q OR CAST(o.numero AS TEXT) LIKE :q)',
+        `(LOWER(client.razaoSocial) LIKE :q OR CAST(o.numero AS TEXT) LIKE :q
+          OR LOWER(COALESCE(o.origin_number, '')) LIKE :q
+          OR LOWER(COALESCE(o.channel_data->'buyer'->>'name', '')) LIKE :q
+          OR LOWER(COALESCE(o.channel_data->'buyer'->>'nickname', '')) LIKE :q
+          OR LOWER(COALESCE(o.channel_data->'shipment'->>'trackingNumber', '')) LIKE :q)`,
         { q: `%${q}%` },
       );
     }
@@ -147,6 +162,56 @@ export class OrdersService {
     );
 
     return orders.map((o) => this.mapOrder(o));
+  }
+
+  /** Quantidade de pedidos em cada etapa do fluxo de expedição. */
+  async stageCounts(tenantId: string): Promise<Record<OrderStage, number>> {
+    const rows: { etapa: OrderStage; n: string }[] = await this.orderRepo.query(
+      `SELECT etapa, COUNT(*) AS n FROM orders
+        WHERE tenant_id = $1 AND etapa IS NOT NULL GROUP BY etapa`,
+      [tenantId],
+    );
+    const counts = Object.fromEntries(
+      ORDER_STAGES.map((s) => [s, 0]),
+    ) as Record<OrderStage, number>;
+    for (const r of rows) counts[r.etapa] = parseInt(r.n, 10);
+    return counts;
+  }
+
+  /** Tira o pedido de "Para reservar": o usuário confirmou que tem a mercadoria. */
+  async releaseStockHold(tenantId: string, id: string) {
+    const order = await this.orderRepo.findOneBy({ id, tenantId });
+    if (!order) throw new NotFoundException('Pedido não encontrado');
+    if (!order.channelData)
+      throw new BadRequestException('Este pedido não está no fluxo de envio.');
+    order.channelData = { ...order.channelData, stockReleased: true };
+    order.etapa = stageOf(
+      order.channelData,
+      order.status === OrderStatus.CANCELADO,
+    );
+    await this.orderRepo.save(order);
+    return this.findOne(id, tenantId);
+  }
+
+  /**
+   * Atualiza os dados do canal de um pedido (ex.: o envio mudou) e recalcula
+   * a etapa, dentro da transação do chamador.
+   */
+  async updateChannelData(
+    em: EntityManager,
+    tenantId: string,
+    orderId: string,
+    patch: Partial<OrderChannelData>,
+  ): Promise<void> {
+    const repo = em.getRepository(Order);
+    const order = await repo.findOneBy({ id: orderId, tenantId });
+    if (!order?.channelData) return;
+    order.channelData = { ...order.channelData, ...patch };
+    order.etapa = stageOf(
+      order.channelData,
+      order.status === OrderStatus.CANCELADO,
+    );
+    await repo.save(order);
   }
 
   async create(tenantId: string, dto: CreateOrderDto) {
@@ -347,6 +412,7 @@ export class OrdersService {
         originIntegrationId: input.integrationId,
         originLabel: input.label.slice(0, 100),
         originNumber: input.externalNumber.slice(0, 60),
+        channelData: input.channelData ?? null,
         tenantId,
       }),
     );
@@ -365,6 +431,19 @@ export class OrdersService {
       ),
     );
 
+    if (input.channelData) {
+      // Falta saldo para separar? O pedido entra em "Para reservar"
+      if (concluded && !input.skipStock)
+        input.channelData.stockShort = await this.stockShortfall(
+          em,
+          tenantId,
+          input.items,
+        );
+      order.channelData = input.channelData;
+      order.etapa = stageOf(input.channelData, false);
+      await orderRepo.save(order);
+    }
+
     if (concluded)
       await this.concludeEffects(
         em,
@@ -374,6 +453,28 @@ export class OrdersService {
         input.skipStock ?? false,
       );
     return order;
+  }
+
+  /** Itens cujo saldo no Synk não cobre o pedido (antes da baixa). */
+  private async stockShortfall(
+    em: EntityManager,
+    tenantId: string,
+    items: ChannelOrderInput['items'],
+  ): Promise<{ sku: string; missing: number }[]> {
+    const need = new Map<string, { sku: string; qtd: number }>();
+    for (const i of items) {
+      const cur = need.get(i.productId);
+      need.set(i.productId, { sku: i.sku, qtd: (cur?.qtd ?? 0) + i.qtd });
+    }
+    const short: { sku: string; missing: number }[] = [];
+    for (const [productId, n] of need) {
+      const product = await em
+        .getRepository(Product)
+        .findOneBy({ id: productId, tenantId });
+      const missing = n.qtd - Math.max(0, product?.qtd ?? 0);
+      if (missing > 0) short.push({ sku: n.sku, missing });
+    }
+    return short;
   }
 
   /** Conclui um pedido do canal (ex.: o pagamento foi confirmado depois). */
@@ -415,6 +516,7 @@ export class OrdersService {
     if (!order || order.status === OrderStatus.CANCELADO) return;
     const wasConcluded = order.status === OrderStatus.CONCLUIDO;
     order.status = OrderStatus.CANCELADO;
+    if (order.channelData) order.etapa = 'cancelado';
     await orderRepo.save(order);
     if (!wasConcluded) return;
 
@@ -650,6 +752,8 @@ export class OrdersService {
       origem: order.originLabel
         ? { canal: order.originLabel, numero: order.originNumber }
         : null,
+      etapa: order.etapa ?? null,
+      canal: order.channelData ?? null,
     };
   }
 

@@ -12,6 +12,10 @@ import { MercadoLivreController } from './mercado-livre/mercado-livre.controller
 import { MlAuthService } from './mercado-livre/ml-auth.service';
 import { MlClientService } from './mercado-livre/ml-client.service';
 import { MlNotificationsService } from './mercado-livre/ml-notifications.service';
+import { MlSyncService } from './mercado-livre/ml-sync.service';
+import { ChannelOrdersController } from './channel-orders/channel-orders.controller';
+import { ChannelOrdersService } from './channel-orders/channel-orders.service';
+import { Order } from '../orders/entities/order.entity';
 import { LojaPropriaController } from './loja-propria/loja-propria.controller';
 import { LojaPropriaService } from './loja-propria/loja-propria.service';
 import { IntegrationsController } from './integrations.controller';
@@ -23,6 +27,7 @@ import { IntegrationsService } from './integrations.service';
       MarketplaceIntegration,
       MarketplaceNotification,
       MarketplaceLink,
+      Order,
       User,
     ]),
     PlansModule,
@@ -32,6 +37,7 @@ import { IntegrationsService } from './integrations.service';
   controllers: [
     MercadoLivreController,
     LojaPropriaController,
+    ChannelOrdersController,
     IntegrationsController,
   ],
   providers: [
@@ -41,6 +47,8 @@ import { IntegrationsService } from './integrations.service';
     MlNotificationsService,
     LojaPropriaService,
     LojaPropriaSyncService,
+    MlSyncService,
+    ChannelOrdersService,
     RolesGuard,
   ],
   exports: [IntegrationsService, MlClientService],

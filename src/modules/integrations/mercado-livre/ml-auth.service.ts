@@ -109,13 +109,15 @@ export class MlAuthService {
 
   /** Troca o código pelos tokens e liga o vendedor à conta do Synk. */
   async complete(
-    tenantId: string,
+    groupTenantIds: string[],
     userId: string,
     code: string,
     rawState: string,
   ): Promise<MarketplaceIntegration> {
     const state = this.readState(rawState);
-    if (state.t !== tenantId || state.u !== userId) {
+    // A conta pode ser de qualquer empresa do grupo de quem está logado
+    const tenantId = state.t;
+    if (!groupTenantIds.includes(tenantId) || state.u !== userId) {
       throw new ForbiddenException(
         'Esta autorização foi iniciada por outro usuário ou outra empresa. Entre com a conta certa e conecte de novo.',
       );
