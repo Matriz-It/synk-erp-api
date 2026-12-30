@@ -178,6 +178,19 @@ export class MarketplaceIntegration extends BaseEntity {
   })
   tokenExpiresAt: Date | null;
 
+  /** Site próprio: URL base da API de integração da loja (ex.: https://…/api/v1/integration/v1) */
+  @Column({ type: 'varchar', length: 500, name: 'api_url', nullable: true })
+  apiUrl: string | null;
+
+  /** Site próprio: segredo que a loja usa para assinar os webhooks (criptografado) */
+  @Column({
+    type: 'text',
+    name: 'webhook_secret',
+    nullable: true,
+    select: false,
+  })
+  webhookSecret: string | null;
+
   @Column({ type: 'jsonb', default: () => `'{}'` })
   settings: Partial<IntegrationSettings>;
 

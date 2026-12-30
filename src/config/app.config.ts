@@ -4,9 +4,11 @@ export default registerAs('app', () => ({
   nodeEnv: process.env.NODE_ENV ?? 'development',
   port: parseInt(process.env.APP_PORT ?? '3000', 10),
   secret: process.env.APP_SECRET ?? 'fallback_secret',
-  url:
+  /** Endereço público da API, com o prefixo /api/v1 (usado nos webhooks). */
+  url: (
     process.env.APP_URL ??
-    'https://synk-erp-api-production-13ef.up.railway.app',
+    'https://synk-erp-api-production-4c418180.up.railway.app/api/v1'
+  ).replace(/\/+$/, ''),
 
   jwt: {
     accessSecret: process.env.JWT_ACCESS_SECRET ?? 'access_secret',

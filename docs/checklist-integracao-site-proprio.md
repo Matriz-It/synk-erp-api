@@ -58,10 +58,10 @@ O trabalho do Synk aqui **é o mesmo núcleo** da integração com o Mercado Liv
 | | Item | Detalhe |
 |---|---|---|
 | ✅ | Tela de integrações com várias contas | Já existe (estilo UpSeller) |
-| ⬜ | Novo canal `loja_propria` | No catálogo de lojas (`marketplace.constants.ts`) com os status da Líriou (`aguardando_pagamento`, `pago`, `cancelado`) |
-| ⬜ | Formulário de conexão | URL da API da loja + chave de integração (em vez de login OAuth) + segredo dos webhooks gerado pelo Synk. Chave e segredo guardados criptografados (`SecretBox`, já existe) |
-| ⬜ | Testar conexão | Chama `/integration/v1/store` e mostra o nome da loja como "conectada" |
-| ✅ | Receber webhooks | A tabela `marketplace_notifications` (fila) já existe. ⬜ Rota `/integrations/loja_propria/webhooks/:contaId` que confere o HMAC e grava |
+| ✅ | Novo canal `loja_propria` | No catálogo de lojas (`marketplace.constants.ts`) com os status da Líriou (`aguardando_pagamento`, `pago`, `cancelado`) |
+| ✅ | Formulário de conexão | URL da API da loja + chave de integração (em vez de login OAuth) + segredo dos webhooks gerado pelo Synk. Chave e segredo guardados criptografados (`SecretBox`) |
+| ✅ | Testar conexão | Chama `/integration/v1/store` e mostra o nome da loja como "conectada" |
+| ✅ | Receber webhooks | Rota `/integrations/loja_propria/webhooks/:contaId` confere o HMAC (e o horário) e grava em `marketplace_notifications`, sem repetir. O webhook é cadastrado na loja ao conectar, com um ping de teste |
 | ⬜ | Vínculos (`marketplace_links`) | Conta + tipo (produto, pedido) + id na loja + id no Synk. **Compartilhado com o ML** |
 | ⬜ | Processador da fila | Lê as notificações pendentes, processa por tipo, repete com espera em caso de erro. **Compartilhado com o ML** |
 | ⬜ | Log de sincronização | O que foi enviado e recebido, com erro legível, na tela da conta. **Compartilhado com o ML** |

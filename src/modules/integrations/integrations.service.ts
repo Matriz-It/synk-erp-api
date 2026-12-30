@@ -20,6 +20,7 @@ import {
 import { PlansService } from '../plans/plans.service';
 import type { AuthUser } from '../auth/strategies/jwt.strategy';
 import { MlAuthService } from './mercado-livre/ml-auth.service';
+import { LojaPropriaService } from './loja-propria/loja-propria.service';
 import {
   DEFAULT_INTEGRATION_SETTINGS,
   IntegrationSettings,
@@ -35,6 +36,8 @@ export interface IntegrationView {
   shopName: string | null;
   /** ID do vendedor/loja na plataforma ("Código da integração") */
   externalShopId: string | null;
+  /** Site próprio: URL da API da loja */
+  apiUrl: string | null;
   settings: IntegrationSettings;
   connectedAt: Date | null;
   lastSyncAt: Date | null;
@@ -55,6 +58,7 @@ export class IntegrationsService {
     private readonly userRepo: Repository<User>,
     private readonly plans: PlansService,
     private readonly mlAuth: MlAuthService,
+    private readonly lojaPropria: LojaPropriaService,
   ) {}
 
   /** Lojas suportadas e as contas da empresa. */
@@ -124,6 +128,11 @@ export class IntegrationsService {
     if (row.provider === MarketplaceProvider.MERCADO_LIVRE) {
       return { authorizationUrl: this.mlAuth.authorizationUrl(row, userId) };
     }
+    if (row.provider === MarketplaceProvider.LOJA_PROPRIA) {
+      throw new BadRequestException(
+        'Site próprio conecta com a URL da API e a chave de integração da loja.',
+      );
+    }
     throw new NotImplementedException(
       `A conexão com ${MARKETPLACE_CATALOG[row.provider].name} ainda não está disponível.`,
     );
@@ -139,6 +148,29 @@ export class IntegrationsService {
     return this.toView(row);
   }
 
+  /** Conecta um site próprio pela URL da API e pela chave de integração da loja. */
+  async connectStore(
+    tenantId: string,
+    id: string,
+    apiUrl: string,
+    apiKey: string,
+  ): Promise<{
+    account: IntegrationView;
+    storeName: string;
+    warning: string | null;
+  }> {
+    const row = await this.findOwned(tenantId, id);
+    if (row.provider !== MarketplaceProvider.LOJA_PROPRIA) {
+      throw new BadRequestException('Esta conta não é de site próprio.');
+    }
+    const result = await this.lojaPropria.connect(row, apiUrl, apiKey);
+    return {
+      account: this.toView(result.row),
+      storeName: result.storeName,
+      warning: result.warning,
+    };
+  }
+
   /** Desconecta: apaga os tokens e mantém a configuração da conta. */
   async disconnect(tenantId: string, id: string): Promise<IntegrationView> {
     const row = await this.findOwned(tenantId, id);
@@ -147,6 +179,7 @@ export class IntegrationsService {
       accessToken: null,
       refreshToken: null,
       tokenExpiresAt: null,
+      webhookSecret: null,
       externalShopId: null,
       shopName: null,
       connectedAt: null,
@@ -236,6 +269,7 @@ export class IntegrationsService {
       status: row.status,
       shopName: row.shopName ?? null,
       externalShopId: row.externalShopId ?? null,
+      apiUrl: row.apiUrl ?? null,
       settings: {
         ...defaults,
         ...row.settings,

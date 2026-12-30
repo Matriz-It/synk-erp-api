@@ -73,4 +73,14 @@ export const MARKETPLACE_CATALOG: Record<
     ],
     defaultImportStatuses: ['AWAITING_SHIPMENT'],
   },
+  [MarketplaceProvider.LOJA_PROPRIA]: {
+    provider: MarketplaceProvider.LOJA_PROPRIA,
+    name: 'Site próprio',
+    orderStatuses: [
+      { value: 'aguardando_pagamento', label: 'Aguardando pagamento' },
+      { value: 'pago', label: 'Pago' },
+      { value: 'cancelado', label: 'Cancelado' },
+    ],
+    defaultImportStatuses: ['pago'],
+  },
 };

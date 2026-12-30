@@ -111,6 +111,8 @@ export enum MarketplaceProvider {
   MERCADO_LIVRE = 'mercado_livre',
   SHOPEE = 'shopee',
   TIKTOK_SHOP = 'tiktok_shop',
+  /** Site próprio da empresa que implementa a API Synk para lojas próprias (ex.: Líriou) */
+  LOJA_PROPRIA = 'loja_propria',
 }
 
 export enum IntegrationStatus {
