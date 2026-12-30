@@ -18,11 +18,15 @@ import {
 import { MarketplaceIntegration } from '../entities/marketplace-integration.entity';
 import { MarketplaceNotification } from '../entities/marketplace-notification.entity';
 import {
+  StoreApi,
   StoreApiError,
   StoreInfo,
   WebhookTestResult,
   storeRequest,
 } from './loja-propria-http';
+
+export const STORE_REAUTH_MESSAGE =
+  'A chave de integração foi revogada ou é inválida. Gere uma nova no painel do site e conecte de novo.';
 
 /** Diferença máxima aceita entre o horário do webhook e o nosso */
 const WEBHOOK_TOLERANCE_S = 300;
@@ -162,6 +166,53 @@ export class LojaPropriaService {
     } catch (err) {
       return `Conectada, mas o cadastro dos avisos automáticos falhou: ${this.describe(err)}`;
     }
+  }
+
+  // ── Chamadas à loja conectada ───────────────────────────────
+
+  /**
+   * Cliente autenticado da loja. Uma resposta 401 marca a conta com erro
+   * ("reconectar"), porque a chave foi revogada.
+   */
+  async api(integrationId: string): Promise<StoreApi> {
+    const row = await this.repo.findOne({
+      where: { id: integrationId, provider: MarketplaceProvider.LOJA_PROPRIA },
+      select: { id: true, status: true, apiUrl: true, accessToken: true },
+    });
+    const key = row?.accessToken ? this.keyBox.open(row.accessToken) : null;
+    if (!row?.apiUrl || !key || row.status === IntegrationStatus.DISCONNECTED)
+      throw new BadRequestException('Conecte a loja antes de sincronizar.');
+    const apiUrl = row.apiUrl;
+
+    return async <T>(
+      method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+      path: string,
+      body?: unknown,
+      headers?: Record<string, string>,
+    ): Promise<T> => {
+      try {
+        return await storeRequest<T>(apiUrl, key, method, path, body, headers);
+      } catch (err) {
+        if (err instanceof StoreApiError && err.status === 401) {
+          await this.repo.update(integrationId, {
+            status: IntegrationStatus.ERROR,
+            lastError: STORE_REAUTH_MESSAGE,
+          });
+        }
+        throw err;
+      }
+    };
+  }
+
+  /** Liga/desliga na loja o aviso "Estoque gerenciado pelo Synk". */
+  async setStockManaged(integrationId: string, value: boolean): Promise<void> {
+    const call = await this.api(integrationId);
+    await call('PUT', '/settings', { stockManagedExternally: value });
+  }
+
+  /** Mensagem legível de um erro da loja */
+  errorMessage(err: unknown): string {
+    return this.describe(err);
   }
 
   // ── Webhooks recebidos ──────────────────────────────────────

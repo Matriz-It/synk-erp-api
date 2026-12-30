@@ -22,6 +22,12 @@ import type { AuthUser } from '../auth/strategies/jwt.strategy';
 import { MlAuthService } from './mercado-livre/ml-auth.service';
 import { LojaPropriaService } from './loja-propria/loja-propria.service';
 import {
+  LojaPropriaSyncService,
+  ProductImportSummary,
+  StockSource,
+} from './loja-propria/loja-propria-sync.service';
+import { MarketplaceLink } from './entities/marketplace-link.entity';
+import {
   DEFAULT_INTEGRATION_SETTINGS,
   IntegrationSettings,
   MarketplaceIntegration,
@@ -38,6 +44,10 @@ export interface IntegrationView {
   externalShopId: string | null;
   /** Site próprio: URL da API da loja */
   apiUrl: string | null;
+  /** Produtos da loja vinculados a produtos do Synk */
+  linkedProducts: number;
+  /** Quando a primeira sincronização de produtos foi feita (null = ainda não) */
+  productsSyncedAt: string | null;
   settings: IntegrationSettings;
   connectedAt: Date | null;
   lastSyncAt: Date | null;
@@ -59,6 +69,9 @@ export class IntegrationsService {
     private readonly plans: PlansService,
     private readonly mlAuth: MlAuthService,
     private readonly lojaPropria: LojaPropriaService,
+    private readonly lojaPropriaSync: LojaPropriaSyncService,
+    @InjectRepository(MarketplaceLink)
+    private readonly links: Repository<MarketplaceLink>,
   ) {}
 
   /** Lojas suportadas e as contas da empresa. */
@@ -67,9 +80,18 @@ export class IntegrationsService {
       where: { tenantId },
       order: { createdAt: 'ASC' },
     });
+    const counts: { id: string; n: number }[] = await this.links
+      .createQueryBuilder('l')
+      .select('l.integration_id', 'id')
+      .addSelect('COUNT(*)::int', 'n')
+      .where('l.tenant_id = :tenantId', { tenantId })
+      .andWhere(`l.kind = 'product'`)
+      .groupBy('l.integration_id')
+      .getRawMany();
+    const linked = new Map(counts.map((c) => [c.id, c.n]));
     return {
       catalog: Object.values(MARKETPLACE_CATALOG),
-      accounts: rows.map((r) => this.toView(r)),
+      accounts: rows.map((r) => this.toView(r, linked.get(r.id) ?? 0)),
     };
   }
 
@@ -91,7 +113,7 @@ export class IntegrationsService {
       active: dto.active ?? true,
       settings,
     });
-    return this.toView(await this.repo.save(row));
+    return this.view(await this.repo.save(row));
   }
 
   async update(
@@ -110,11 +132,17 @@ export class IntegrationsService {
         dto.settings,
       );
     }
-    return this.toView(await this.repo.save(row));
+    return this.view(await this.repo.save(row));
   }
 
   async remove(tenantId: string, id: string): Promise<void> {
     const row = await this.findOwned(tenantId, id);
+    if (
+      row.provider === MarketplaceProvider.LOJA_PROPRIA &&
+      row.status !== IntegrationStatus.DISCONNECTED
+    ) {
+      await this.lojaPropria.setStockManaged(row.id, false).catch(() => {});
+    }
     await this.repo.remove(row);
   }
 
@@ -145,7 +173,7 @@ export class IntegrationsService {
     state: string,
   ): Promise<IntegrationView> {
     const row = await this.mlAuth.complete(user.tenantId, user.id, code, state);
-    return this.toView(row);
+    return this.view(row);
   }
 
   /** Conecta um site próprio pela URL da API e pela chave de integração da loja. */
@@ -165,15 +193,40 @@ export class IntegrationsService {
     }
     const result = await this.lojaPropria.connect(row, apiUrl, apiKey);
     return {
-      account: this.toView(result.row),
+      account: await this.view(result.row),
       storeName: result.storeName,
       warning: result.warning,
     };
   }
 
+  /** Site próprio: primeira sincronização (ou nova conferência) de produtos. */
+  async syncProducts(
+    tenantId: string,
+    id: string,
+    stockSource: StockSource,
+  ): Promise<{ account: IntegrationView; summary: ProductImportSummary }> {
+    const row = await this.findOwned(tenantId, id);
+    if (row.provider !== MarketplaceProvider.LOJA_PROPRIA)
+      throw new BadRequestException('Esta conta não é de site próprio.');
+    const summary = await this.lojaPropriaSync.importProducts(row, stockSource);
+    const fresh = await this.findOwned(tenantId, id);
+    const linked = await this.links.countBy({
+      integrationId: id,
+      kind: 'product',
+    });
+    return { account: this.toView(fresh, linked), summary };
+  }
+
   /** Desconecta: apaga os tokens e mantém a configuração da conta. */
   async disconnect(tenantId: string, id: string): Promise<IntegrationView> {
     const row = await this.findOwned(tenantId, id);
+    if (
+      row.provider === MarketplaceProvider.LOJA_PROPRIA &&
+      row.status !== IntegrationStatus.DISCONNECTED
+    ) {
+      // Devolve o controle do estoque ao painel da loja (melhor esforço)
+      await this.lojaPropria.setStockManaged(row.id, false).catch(() => {});
+    }
     Object.assign(row, {
       status: IntegrationStatus.DISCONNECTED,
       accessToken: null,
@@ -185,7 +238,7 @@ export class IntegrationsService {
       connectedAt: null,
       lastError: null,
     });
-    return this.toView(await this.repo.save(row));
+    return this.view(await this.repo.save(row));
   }
 
   // ── Internos ──────────────────────────────────────────────────
@@ -259,7 +312,19 @@ export class IntegrationsService {
       throw new BadRequestException('Vendedor não encontrado nesta empresa');
   }
 
-  private toView(row: MarketplaceIntegration): IntegrationView {
+  /** Visão da conta com a contagem de produtos vinculados */
+  private async view(row: MarketplaceIntegration): Promise<IntegrationView> {
+    const linked = await this.links.countBy({
+      integrationId: row.id,
+      kind: 'product',
+    });
+    return this.toView(row, linked);
+  }
+
+  private toView(
+    row: MarketplaceIntegration,
+    linkedProducts = 0,
+  ): IntegrationView {
     const defaults = this.defaultsFor(row.provider);
     return {
       id: row.id,
@@ -270,6 +335,8 @@ export class IntegrationsService {
       shopName: row.shopName ?? null,
       externalShopId: row.externalShopId ?? null,
       apiUrl: row.apiUrl ?? null,
+      linkedProducts,
+      productsSyncedAt: row.syncState?.productsImportedAt ?? null,
       settings: {
         ...defaults,
         ...row.settings,

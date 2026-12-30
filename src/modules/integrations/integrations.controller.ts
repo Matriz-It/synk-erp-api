@@ -22,6 +22,7 @@ import {
   UpdateIntegrationDto,
 } from './dto/save-integration.dto';
 import { ConnectStoreDto } from './dto/connect-store.dto';
+import { SyncProductsDto } from './dto/sync-products.dto';
 import { IntegrationsService } from './integrations.service';
 
 const IdParam = () => Param('id', new ParseUUIDPipe());
@@ -72,6 +73,17 @@ export class IntegrationsController {
     @Body() dto: ConnectStoreDto,
   ) {
     return this.service.connectStore(user.tenantId, id, dto.apiUrl, dto.apiKey);
+  }
+
+  /** Site próprio: vincula os produtos da loja e passa o estoque para o Synk */
+  @Post(':id/sync-products')
+  @HttpCode(HttpStatus.OK)
+  syncProducts(
+    @CurrentUser() user: AuthUser,
+    @IdParam() id: string,
+    @Body() dto: SyncProductsDto,
+  ) {
+    return this.service.syncProducts(user.tenantId, id, dto.stockSource);
   }
 
   @Post(':id/disconnect')

@@ -89,3 +89,98 @@ export async function storeRequest<T>(
   }
   return json as T;
 }
+
+// ── Formatos do contrato v1 ─────────────────────────────────────
+
+export interface StorePage<T> {
+  data: T[];
+  page: number;
+  limit: number;
+  total: number;
+}
+
+export interface StoreProduct {
+  id: string;
+  sku: string;
+  name: string;
+  description: string | null;
+  /** Reais em texto, ex.: "129.90" */
+  price: string;
+  compareAtPrice: string | null;
+  active: boolean;
+  images: { url: string; position: number }[];
+  weightGrams: number | null;
+  stock: { onHand: number; reserved: number; available: number };
+  isKit: boolean;
+  updatedAt: string;
+  deletedAt: string | null;
+}
+
+export interface StoreOrderItem {
+  sku: string;
+  name: string;
+  quantity: number;
+  unitPrice: string;
+  total: string;
+  isKit: boolean;
+  /** Peças que saem do estoque; quantidade por kit */
+  kitComponents: { sku: string; name: string; quantity: number }[];
+}
+
+export type StoreOrderStatus = 'aguardando_pagamento' | 'pago' | 'cancelado';
+
+export interface StoreOrder {
+  id: string;
+  number: string;
+  status: StoreOrderStatus;
+  createdAt: string;
+  paidAt: string | null;
+  cancelledAt: string | null;
+  updatedAt: string;
+  cancellation: { source: string; reason: string | null } | null;
+  customer: {
+    name: string;
+    document: string | null;
+    email: string | null;
+    phone: string | null;
+  };
+  shippingAddress: {
+    zipCode: string;
+    street: string;
+    number: string;
+    complement: string | null;
+    district: string;
+    city: string;
+    state: string;
+  } | null;
+  items: StoreOrderItem[];
+  subtotal: string;
+  discount: string;
+  coupon: { code: string } | null;
+  shipping: {
+    price: string;
+    service: string | null;
+    carrier: string | null;
+  } | null;
+  total: string;
+  payment: {
+    method: string;
+    status: string;
+    installments: number | null;
+  } | null;
+}
+
+export interface StockResult {
+  sku: string;
+  status: 'updated' | 'unchanged' | 'not_found' | 'is_kit';
+  onHand?: number;
+  available?: number;
+}
+
+/** Chamada autenticada à API de uma loja já conectada */
+export type StoreApi = <T>(
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH',
+  path: string,
+  body?: unknown,
+  headers?: Record<string, string>,
+) => Promise<T>;

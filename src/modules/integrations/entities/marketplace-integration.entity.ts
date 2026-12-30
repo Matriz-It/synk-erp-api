@@ -194,6 +194,17 @@ export class MarketplaceIntegration extends BaseEntity {
   @Column({ type: 'jsonb', default: () => `'{}'` })
   settings: Partial<IntegrationSettings>;
 
+  /** Cursores da conferência periódica (maior `updatedAt` já visto no canal) */
+  @Column({ type: 'jsonb', name: 'sync_state', default: () => `'{}'` })
+  syncState: {
+    ordersSince?: string;
+    productsSince?: string;
+    /** Primeira sincronização de produtos feita: pedidos e estoque passam a sincronizar */
+    productsImportedAt?: string;
+    /** De onde veio o saldo na primeira sincronização */
+    stockSource?: 'store' | 'synk';
+  };
+
   @Column({ type: 'timestamptz', name: 'connected_at', nullable: true })
   connectedAt: Date | null;
 

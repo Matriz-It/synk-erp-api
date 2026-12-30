@@ -64,6 +64,10 @@ export class MarketplaceNotification {
   @Column({ type: 'int', default: 0 })
   attempts: number;
 
+  /** Depois de uma falha, só tenta de novo a partir daqui */
+  @Column({ type: 'timestamptz', name: 'next_attempt_at', nullable: true })
+  nextAttemptAt: Date | null;
+
   @Column({ type: 'text', name: 'last_error', nullable: true })
   lastError: string | null;
 }

@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import {
   FinanceStatus,
   MovementType,
@@ -22,6 +22,42 @@ import { UpdateOrderDto } from './dto/update-order.dto';
 import { OrderItem } from './entities/order-item.entity';
 import { Order } from './entities/order.entity';
 import { PlansService } from '../plans/plans.service';
+
+/** Pedido vindo de um canal de venda, já com os itens resolvidos para produtos do Synk. */
+export interface ChannelOrderInput {
+  integrationId: string;
+  /** Nome do canal (ex.: "Líriou") */
+  label: string;
+  /** Número do pedido no canal */
+  externalNumber: string;
+  clientId: string | null;
+  status: OrderStatus;
+  /** Conta a receber já nasce paga */
+  pago: boolean;
+  /**
+   * Não gera saída de estoque ao concluir: a venda já está no saldo que o
+   * Synk recebeu do canal (ex.: paga antes da primeira sincronização).
+   */
+  skipStock?: boolean;
+  obs: string;
+  descontoGlobal: number;
+  formaPagamento: string | null;
+  dataPagamento: string | null;
+  items: {
+    productId: string;
+    nome: string;
+    sku: string;
+    preco: number;
+    qtd: number;
+    desconto: number;
+  }[];
+}
+
+/** Data de hoje (YYYY-MM-DD) no fuso de Brasília */
+const today = () =>
+  new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(
+    new Date(),
+  );
 
 @Injectable()
 export class OrdersService {
@@ -191,6 +227,12 @@ export class OrdersService {
   async update(id: string, tenantId: string, dto: UpdateOrderDto, userId = '') {
     const order = await this.orderRepo.findOneBy({ id, tenantId });
     if (!order) throw new NotFoundException('Pedido não encontrado');
+    if (order.status === OrderStatus.CANCELADO)
+      throw new BadRequestException('Pedido cancelado não pode ser alterado');
+    if (dto.status === OrderStatus.CANCELADO)
+      throw new BadRequestException(
+        'O cancelamento só acontece pelo canal de venda do pedido',
+      );
 
     const wasNotConcluido = order.status !== OrderStatus.CONCLUIDO;
 
@@ -264,15 +306,189 @@ export class OrdersService {
     await this.orderRepo.remove(order);
   }
 
+  // ── Pedidos vindos de canais de venda (loja própria, marketplaces) ──
+
+  /**
+   * Cria um pedido importado de um canal, dentro da transação do chamador.
+   * Itens já resolvidos (produto, preço e desconto do canal). Nascendo
+   * concluído, gera conta a receber, saída de estoque e totais do cliente,
+   * como um pedido concluído no Synk.
+   */
+  async createFromChannel(
+    em: EntityManager,
+    tenantId: string,
+    input: ChannelOrderInput,
+  ): Promise<Order> {
+    await this.plans.assertWithinLimit(tenantId, 'ordersPerMonth');
+
+    // Serializa a numeração dos pedidos da empresa até o fim da transação
+    await em.query(`SELECT pg_advisory_xact_lock(hashtext($1))`, [
+      `orders:${tenantId}`,
+    ]);
+    const result: { next: string }[] = await em.query(
+      `SELECT COALESCE(MAX(numero), 999) + 1 AS next FROM orders WHERE tenant_id = $1`,
+      [tenantId],
+    );
+    const numero = parseInt(result[0].next, 10);
+    const concluded = input.status === OrderStatus.CONCLUIDO;
+
+    const orderRepo = em.getRepository(Order);
+    const itemRepo = em.getRepository(OrderItem);
+    const order = await orderRepo.save(
+      orderRepo.create({
+        numero,
+        clientId: input.clientId,
+        status: input.status,
+        obs: input.obs || null,
+        descontoGlobal: input.descontoGlobal,
+        formaPagamento: input.formaPagamento,
+        dataPagamento: input.dataPagamento,
+        concluidoEm: concluded ? today() : null,
+        originIntegrationId: input.integrationId,
+        originLabel: input.label.slice(0, 100),
+        originNumber: input.externalNumber.slice(0, 60),
+        tenantId,
+      }),
+    );
+    order.items = await itemRepo.save(
+      input.items.map((i) =>
+        itemRepo.create({
+          orderId: order.id,
+          productId: i.productId,
+          serviceId: null,
+          nome: i.nome.slice(0, 150),
+          sku: i.sku.slice(0, 50),
+          preco: i.preco,
+          qtd: i.qtd,
+          desconto: i.desconto,
+        }),
+      ),
+    );
+
+    if (concluded)
+      await this.concludeEffects(
+        em,
+        order,
+        tenantId,
+        input.pago,
+        input.skipStock ?? false,
+      );
+    return order;
+  }
+
+  /** Conclui um pedido do canal (ex.: o pagamento foi confirmado depois). */
+  async concludeFromChannel(
+    em: EntityManager,
+    tenantId: string,
+    orderId: string,
+    pago: boolean,
+    dataPagamento: string | null,
+  ): Promise<void> {
+    const order = await em
+      .getRepository(Order)
+      .findOneBy({ id: orderId, tenantId });
+    if (
+      !order ||
+      order.status === OrderStatus.CONCLUIDO ||
+      order.status === OrderStatus.CANCELADO
+    )
+      return;
+    order.status = OrderStatus.CONCLUIDO;
+    order.concluidoEm = today();
+    if (dataPagamento) order.dataPagamento = dataPagamento;
+    await em.getRepository(Order).save(order);
+    await this.concludeEffects(em, order, tenantId, pago, false);
+  }
+
+  /**
+   * Cancela um pedido do canal. Se já estava concluído, devolve o estoque e
+   * cancela a conta a receber.
+   */
+  async cancelFromChannel(
+    em: EntityManager,
+    tenantId: string,
+    orderId: string,
+    motivo: string,
+  ): Promise<void> {
+    const orderRepo = em.getRepository(Order);
+    const order = await orderRepo.findOneBy({ id: orderId, tenantId });
+    if (!order || order.status === OrderStatus.CANCELADO) return;
+    const wasConcluded = order.status === OrderStatus.CONCLUIDO;
+    order.status = OrderStatus.CANCELADO;
+    await orderRepo.save(order);
+    if (!wasConcluded) return;
+
+    // Devolve exatamente o que saiu do estoque quando o pedido foi concluído
+    const movRepo = em.getRepository(ProductMovement);
+    const saidas = await movRepo
+      .createQueryBuilder('m')
+      .innerJoin(Product, 'p', 'p.id = m.product_id')
+      .where('p.tenant_id = :tenantId', { tenantId })
+      .andWhere('m.tipo = :tipo', { tipo: MovementType.SAIDA })
+      .andWhere('m.motivo = :motivo', {
+        motivo: `Pedido de Venda #${order.numero} — concluído`,
+      })
+      .getMany();
+    for (const saida of saidas) {
+      const product = await em
+        .getRepository(Product)
+        .createQueryBuilder('p')
+        .setLock('pessimistic_write')
+        .where('p.id = :id', { id: saida.productId })
+        .getOne();
+      if (!product) continue;
+      product.qtd += saida.qtd;
+      await em.getRepository(Product).save(product);
+      await movRepo.save(
+        movRepo.create({
+          tipo: MovementType.ENTRADA,
+          qtd: saida.qtd,
+          motivo:
+            `Pedido de Venda #${order.numero} cancelado — ${motivo}`.slice(
+              0,
+              200,
+            ),
+          saldoApos: product.qtd,
+          operador: 'Sistema',
+          productId: product.id,
+          userId: 'sistema',
+        }),
+      );
+    }
+    await em
+      .getRepository(Receivable)
+      .update(
+        { tenantId, descricao: `Pedido de Venda #${order.numero}` },
+        { status: FinanceStatus.CANCELADO },
+      );
+    await this.atualizarTotaisCliente(order.clientId, tenantId, em);
+  }
+
+  private async concludeEffects(
+    em: EntityManager,
+    order: Order,
+    tenantId: string,
+    pago: boolean,
+    skipStock: boolean,
+  ) {
+    const client = order.clientId
+      ? await em.getRepository(Client).findOneBy({ id: order.clientId })
+      : null;
+    await this.gerarContaReceber(order, client, tenantId, pago, em);
+    if (!skipStock) await this.gerarMovimentacaoSaida(order, tenantId, '', em);
+    await this.atualizarTotaisCliente(order.clientId, tenantId, em);
+  }
+
   // ── Atualização de totais do cliente ────────────────────────────
 
   private async atualizarTotaisCliente(
     clientId: string | null,
     tenantId: string,
+    em: EntityManager = this.orderRepo.manager,
   ): Promise<void> {
     if (!clientId) return; // venda rápida sem cliente vinculado
     // Recalcula a partir de todos os pedidos CONCLUÍDOS do cliente (fonte de verdade)
-    const result = await this.orderRepo.query(
+    const result = await em.query(
       `SELECT
          COUNT(o.id)::int AS total_pedidos,
          COALESCE(SUM(
@@ -288,7 +504,7 @@ export class OrdersService {
     );
 
     const { total_pedidos, total_gasto } = result[0];
-    await this.clientRepo.update(
+    await em.getRepository(Client).update(
       { id: clientId, tenantId },
       {
         totalPedidos: parseInt(total_pedidos, 10),
@@ -303,10 +519,11 @@ export class OrdersService {
     order: Order,
     tenantId: string,
     userId: string,
+    em: EntityManager = this.orderRepo.manager,
   ): Promise<void> {
     const items = order.items?.length
       ? order.items
-      : await this.itemRepo.findBy({ orderId: order.id });
+      : await em.getRepository(OrderItem).findBy({ orderId: order.id });
 
     const operador = userId
       ? await this.usersService
@@ -316,7 +533,7 @@ export class OrdersService {
 
     for (const item of items) {
       if (!item.productId) continue; // serviços não movimentam estoque
-      const product = await this.productRepo.findOneBy({
+      const product = await em.getRepository(Product).findOneBy({
         id: item.productId,
         tenantId,
       });
@@ -324,8 +541,8 @@ export class OrdersService {
 
       const saldoApos = Math.max(0, product.qtd - item.qtd);
 
-      await this.movementRepo.save(
-        this.movementRepo.create({
+      await em.getRepository(ProductMovement).save(
+        em.getRepository(ProductMovement).create({
           tipo: MovementType.SAIDA,
           qtd: item.qtd,
           motivo: `Pedido de Venda #${order.numero} — concluído`,
@@ -337,7 +554,7 @@ export class OrdersService {
       );
 
       product.qtd = saldoApos;
-      await this.productRepo.save(product);
+      await em.getRepository(Product).save(product);
     }
   }
 
@@ -348,18 +565,20 @@ export class OrdersService {
     client: Client | null | undefined,
     tenantId: string,
     pago = false,
+    em: EntityManager = this.orderRepo.manager,
   ): Promise<void> {
     const descricao = `Pedido de Venda #${order.numero}`;
+    const receivableRepo = em.getRepository(Receivable);
 
     // Não duplica se já existe uma conta para este pedido
-    const existente = await this.receivableRepo.findOne({
+    const existente = await receivableRepo.findOne({
       where: { tenantId, descricao },
     });
     if (existente) return;
 
     const items = order.items?.length
       ? order.items
-      : await this.itemRepo.findBy({ orderId: order.id });
+      : await em.getRepository(OrderItem).findBy({ orderId: order.id });
 
     const subtotal = items.reduce((acc, i) => acc + i.preco * i.qtd, 0);
     const descontosItem = items.reduce((acc, i) => acc + i.desconto, 0);
@@ -379,14 +598,14 @@ export class OrdersService {
             .toISOString()
             .split('T')[0]);
 
-    const numResult = await this.receivableRepo.query(
+    const numResult = await receivableRepo.query(
       `SELECT COALESCE(MAX(numero), 0) + 1 AS next FROM receivables WHERE tenant_id = $1`,
       [tenantId],
     );
     const numero = parseInt(numResult[0].next, 10);
 
-    await this.receivableRepo.save(
-      this.receivableRepo.create({
+    await receivableRepo.save(
+      receivableRepo.create({
         numero,
         parceiro: client?.razaoSocial ?? 'Não informado',
         descricao,
@@ -428,6 +647,9 @@ export class OrdersService {
       obs: order.obs ?? '',
       formaPagamento: order.formaPagamento ?? null,
       dataPagamento: order.dataPagamento ?? null,
+      origem: order.originLabel
+        ? { canal: order.originLabel, numero: order.originNumber }
+        : null,
     };
   }
 

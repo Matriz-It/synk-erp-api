@@ -62,28 +62,28 @@ O trabalho do Synk aqui **é o mesmo núcleo** da integração com o Mercado Liv
 | ✅ | Formulário de conexão | URL da API da loja + chave de integração (em vez de login OAuth) + segredo dos webhooks gerado pelo Synk. Chave e segredo guardados criptografados (`SecretBox`) |
 | ✅ | Testar conexão | Chama `/integration/v1/store` e mostra o nome da loja como "conectada" |
 | ✅ | Receber webhooks | Rota `/integrations/loja_propria/webhooks/:contaId` confere o HMAC (e o horário) e grava em `marketplace_notifications`, sem repetir. O webhook é cadastrado na loja ao conectar, com um ping de teste |
-| ⬜ | Vínculos (`marketplace_links`) | Conta + tipo (produto, pedido) + id na loja + id no Synk. **Compartilhado com o ML** |
-| ⬜ | Processador da fila | Lê as notificações pendentes, processa por tipo, repete com espera em caso de erro. **Compartilhado com o ML** |
+| ✅ | Vínculos (`marketplace_links`) | Conta + tipo (produto, pedido) + id na loja + id no Synk. **Compartilhado com o ML** |
+| ✅ | Processador da fila | Lê as notificações pendentes, processa por tipo, repete com espera em caso de erro. **Compartilhado com o ML** |
 | ⬜ | Log de sincronização | O que foi enviado e recebido, com erro legível, na tela da conta. **Compartilhado com o ML** |
-| ⬜ | Sincronização de segurança | Tarefa periódica que puxa produtos e pedidos com `updated_since`, caso algum webhook se perca |
+| ✅ | Sincronização de segurança | Tarefa periódica que puxa produtos e pedidos com `updated_since`, caso algum webhook se perca |
 
 ## Fase 3 — Catálogo (P0/P1)
 
 | P | | Item | Detalhe |
 |---|---|---|---|
 | P0 | ⬜ | Campos que faltam no produto do Synk | Preço de venda, preço "de", descrição, várias fotos, peso e medidas, ativo por canal. **Os mesmos que o ML exige** (EAN, marca e NCM entram junto) |
-| P0 | ⬜ | Importar produtos da loja | Primeira carga: casa por SKU; o que não existir no Synk é criado (com foto, preço, peso e estoque atual da loja como saldo inicial) |
+| P0 | ✅ | Importar produtos da loja | Primeira carga: casa por SKU; o que não existir no Synk é criado (com foto, preço, peso e estoque atual da loja como saldo inicial) |
 | P0 | ⬜ | Tela de vínculo | Lista do que casou, do que ficou sem par e de SKU repetido, com vínculo manual |
 | P1 | ✅/⬜ | Kits | O Synk já tem composição; importar a composição dos kits da Líriou e usar no cálculo de estoque |
-| P1 | ⬜ | Mudanças vindas da loja | `product.updated` atualiza nome, preço e fotos no Synk (se a decisão da fase 0 for "os dois editam") |
+| P1 | ✅ | Mudanças vindas da loja | `product.updated` atualiza nome, preço e fotos no Synk (se a decisão da fase 0 for "os dois editam") |
 
 ## Fase 4 — Estoque unificado (P0)
 
 | | Item | Detalhe |
 |---|---|---|
 | 🟡 | Saldo e histórico no Synk | `products.qtd` e `product_movements` já existem |
-| ⬜ | Envio do saldo para os canais | Toda mudança de estoque no Synk (venda de qualquer canal, compra, ajuste, produção) coloca na fila o novo saldo para **todos** os anúncios vinculados (Líriou, Mercado Livre…) |
-| ⬜ | Estoque de segurança e preço por canal | As opções já existem na configuração da conta (`stockSafetyMargin`, `priceAdjustmentPercent`): aplicar no envio |
+| ✅ | Envio do saldo para os canais | Toda mudança de estoque no Synk (venda de qualquer canal, compra, ajuste, produção) coloca na fila o novo saldo para **todos** os anúncios vinculados (Líriou, Mercado Livre…) |
+| ✅ | Estoque de segurança e preço por canal | As opções já existem na configuração da conta (`stockSafetyMargin`, `priceAdjustmentPercent`): aplicar no envio |
 | ⬜ | Reserva | Pedido aguardando pagamento reserva; disponível = saldo − reservado |
 | ⬜ | Conferência diária | Compara o saldo do Synk com o de cada canal e corrige ou avisa as diferenças |
 | ⬜ | Tela "Estoque unificado" | Por produto: saldo, reservado, disponível, e o que está publicado em cada canal (Líriou, ML, ML Full) com status de sincronização |
@@ -92,10 +92,10 @@ O trabalho do Synk aqui **é o mesmo núcleo** da integração com o Mercado Liv
 
 | P | | Item | Detalhe |
 |---|---|---|---|
-| P0 | ⬜ | Pedido no Synk ligado ao canal | Canal, conta e nº do pedido na loja (mesma mudança necessária para o ML) |
-| P0 | ⬜ | Importar pedido | `order.created`/`order.paid`: cria o pedido no Synk com itens pelo SKU, frete, cupom, desconto e totais. Seguindo as opções da conta (`importStatuses`, `considerShipping`, `considerDiscounts`, que já existem) |
-| P0 | ⬜ | Baixa e devolução de estoque | Pago baixa, cancelado devolve, e o saldo novo vai para os outros canais |
-| P0 | ⬜ | Cliente | Cria ou atualiza o cliente no Synk (nome, CPF, e-mail, telefone, endereço) |
+| P0 | ✅ | Pedido no Synk ligado ao canal | Canal, conta e nº do pedido na loja (mesma mudança necessária para o ML) |
+| P0 | ✅ | Importar pedido | `order.created`/`order.paid`: cria o pedido no Synk com itens pelo SKU, frete, cupom, desconto e totais. Seguindo as opções da conta (`importStatuses`, `considerShipping`, `considerDiscounts`, que já existem) |
+| P0 | ✅ | Baixa e devolução de estoque | Pago baixa, cancelado devolve, e o saldo novo vai para os outros canais |
+| P0 | ✅ | Cliente | Cria ou atualiza o cliente no Synk (nome, CPF, e-mail, telefone, endereço) |
 | P1 | ⬜ | Financeiro | Lança em Contas a Receber o valor pago, com a tarifa do Mercado Pago se a loja informar |
 | P1 | ⬜ | Status de volta para a loja | Faturado (chave da NF-e), enviado (rastreio) e entregue aparecem em "Meus pedidos" da loja |
 | P1 | ⬜ | Tela de pedidos por canal | Filtro por canal (Líriou, ML) na tela de vendas |

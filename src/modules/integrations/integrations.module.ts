@@ -4,7 +4,10 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { RolesGuard } from '../../common/guards/roles.guard';
 import { User } from '../users/entities/user.entity';
 import { MarketplaceIntegration } from './entities/marketplace-integration.entity';
+import { MarketplaceLink } from './entities/marketplace-link.entity';
 import { MarketplaceNotification } from './entities/marketplace-notification.entity';
+import { LojaPropriaSyncService } from './loja-propria/loja-propria-sync.service';
+import { OrdersModule } from '../orders/orders.module';
 import { MercadoLivreController } from './mercado-livre/mercado-livre.controller';
 import { MlAuthService } from './mercado-livre/ml-auth.service';
 import { MlClientService } from './mercado-livre/ml-client.service';
@@ -19,9 +22,11 @@ import { IntegrationsService } from './integrations.service';
     TypeOrmModule.forFeature([
       MarketplaceIntegration,
       MarketplaceNotification,
+      MarketplaceLink,
       User,
     ]),
     PlansModule,
+    OrdersModule,
   ],
   // Controllers de loja antes: suas rotas fixas não podem cair em `:id`
   controllers: [
@@ -35,6 +40,7 @@ import { IntegrationsService } from './integrations.service';
     MlClientService,
     MlNotificationsService,
     LojaPropriaService,
+    LojaPropriaSyncService,
     RolesGuard,
   ],
   exports: [IntegrationsService, MlClientService],

@@ -22,6 +22,8 @@ export enum OrderStatus {
   EM_ANDAMENTO = 'em_andamento',
   ENTREGUE = 'entregue',
   CONCLUIDO = 'concluido',
+  /** Cancelado no canal de venda (ex.: loja própria) depois de importado */
+  CANCELADO = 'cancelado',
 }
 
 export enum QuoteStatus {
@@ -43,6 +45,7 @@ export enum ProductCategory {
   LIMPEZA = 'limpeza',
   ELETRONICOS = 'eletronicos',
   PAPELARIA = 'papelaria',
+  OUTROS = 'outros',
 }
 
 export enum MovementType {
